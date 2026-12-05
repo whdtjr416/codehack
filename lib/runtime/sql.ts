@@ -1,6 +1,7 @@
 import type { Database, SqlJsStatic, SqlValue } from "sql.js";
-import type { ExecutionResult, ResultTable } from "./types.ts";
+import type { ExecutionEffect, ExecutionResult, ResultTable } from "./types.ts";
 import { extraSqlSeed, sqlBank } from "../content/practice/sql-bank.ts";
+import { sqlBasics } from "../content/practice/basics.ts";
 export const sqlSchema =
   "users(id, name, role, active)\ndocuments(id, owner_id, title)\nlogin_events(id, username, result)\ndepartments(id, name)\nemployees(id, name, department_id, salary, manager_id, joined, email)\nassets(id, name, owner_id, kind, criticality, patched, cost)\nincidents(id, asset_id, severity, status, opened, closed, minutes)\naudit_events(id, employee_id, action, success, ip, occurred)\ntickets(id, title, priority, assignee_id, status)";
 export const sqlSeed = `
@@ -24,6 +25,20 @@ export function createSqlRuntime(SQL: SqlJsStatic) {
     "PRAGMA hard_heap_limit=16777216; PRAGMA foreign_keys=ON; PRAGMA max_page_count=512; PRAGMA temp_store=MEMORY;",
   );
   db.run(sqlSeed + extraSqlSeed);
+  function usersSnapshot(): ResultTable | undefined {
+    try {
+      const table = db.exec("SELECT id, name, role, active FROM users ORDER BY id LIMIT 200")[0];
+      return {
+        columns: table?.columns ?? ["id", "name", "role", "active"],
+        values:
+          table?.values.map((row) =>
+            row.map((value) => (typeof value === "string" ? value.slice(0, 500) : cell(value))),
+          ) ?? [],
+      };
+    } catch {
+      return undefined;
+    }
+  }
   return {
     close: () => db.close(),
     run(source: string, id: string, paramsText = "[]"): ExecutionResult {
@@ -37,6 +52,9 @@ export function createSqlRuntime(SQL: SqlJsStatic) {
       )
         throw new Error("매개변수는 문자열·숫자·null로 이루어진 JSON 배열이어야 합니다.");
       const tables: ResultTable[] = [];
+      const guidedExercise = sqlBasics.find((exercise) => exercise.id === id);
+      const before =
+        guidedExercise && /\busers\b/i.test(guidedExercise.solution) ? usersSnapshot() : undefined;
       let truncated = false,
         statementCount = 0,
         parameterUsed = false,
@@ -71,7 +89,7 @@ export function createSqlRuntime(SQL: SqlJsStatic) {
       }
       const values = tables.at(-1)?.values;
       let correct = false;
-      if (!error && !truncated) {
+      if (!error && !truncated && statementCount > 0) {
         if (id === "sql-filter")
           correct = same(values, [
             [1, "alice"],
@@ -119,7 +137,7 @@ export function createSqlRuntime(SQL: SqlJsStatic) {
             correct = false;
           }
         }
-        const exercise = sqlBank.find((e) => e.id === id);
+        const exercise = guidedExercise ?? sqlBank.find((e) => e.id === id);
         if (exercise) {
           const reference = new SQL.Database();
           try {
@@ -143,6 +161,9 @@ export function createSqlRuntime(SQL: SqlJsStatic) {
               exercise.sqlGrade === "state"
                 ? same(tableState(db), tableState(reference))
                 : same(values, expected.at(-1)?.values ?? []);
+            // A read lesson must leave the seed data intact as well as return the right rows.
+            if (guidedExercise && exercise.sqlGrade !== "state")
+              correct = correct && same(tableState(db), tableState(reference));
             // An open transaction is not a committed solution; leave it available for the learner to finish.
             if (correct && exercise.sqlGrade === "state") {
               try {
@@ -168,13 +189,32 @@ export function createSqlRuntime(SQL: SqlJsStatic) {
           }
         }
       }
+      const stdout = !tables.length && !error ? `${statementCount}개 SQL 실행 완료` : "";
+      const after = before ? usersSnapshot() : undefined;
+      const effect: ExecutionEffect | undefined =
+        before && after ? { kind: "table", tableName: "users", before, after } : undefined;
+      let snapshot: string | undefined;
+      if (guidedExercise?.sqlGrade === "state") {
+        // Writes usually have no result set. Show the actual database after execution,
+        // including incorrect attempts, so the learner can see precisely what changed.
+        try {
+          const users = usersSnapshot();
+          if (!users) throw Error("users 표를 읽을 수 없습니다.");
+          tables.push(users);
+          snapshot = "실행 후 users 표의 실제 데이터";
+        } catch {
+          snapshot = "users 표를 읽을 수 없습니다. 실습을 초기화해 다시 실행하세요.";
+        }
+      }
       return {
-        stdout: !tables.length && !error ? `${statementCount}개 SQL 실행 완료` : "",
+        stdout,
         stderr: error,
         exitCode: error ? 1 : 0,
         tables,
         truncated,
         correct,
+        snapshot,
+        effect,
         detail: correct
           ? "실행 결과가 조건과 일치합니다."
           : error

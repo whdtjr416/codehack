@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { lessons, quizzes, subjects } from "../../lib/content/catalog";
-import { mockExams, validateChoices } from "../../lib/exams/scoring";
+import { mockExams } from "../../lib/exams/scoring";
 import type {
   ExamAttempt,
   ExamChoices,
@@ -21,18 +21,14 @@ type Result = ExamAttempt & ExamScore;
 const exam = mockExams[0];
 const questions = exam.questionIds.map((id) => quizzes.find((q) => q.id === id)!);
 const modeName = (mode: ExamMode) => (mode === "learn" ? "학습" : "시험");
-export function MockExam({ signedIn, viewerKey }: { signedIn: boolean; viewerKey: string }) {
-  const storageKey = `codehack:exam:${viewerKey}:${exam.id}:v1`;
-  const [ready, setReady] = useState(false);
+export function MockExam() {
   const [draft, setDraft] = useState<Draft | null>(null);
   const [result, setResult] = useState<Result | null>(null);
-  const [history, setHistory] = useState<ExamAttempt[]>([]);
   const [review, setReview] = useState<Record<string, ExamReview>>({});
   const [index, setIndex] = useState(0);
   const [mode, setMode] = useState<ExamMode>("learn");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [storageError, setStorageError] = useState("");
   const [now, setNow] = useState(0);
   const [confirmSubmit, setConfirmSubmit] = useState(false);
   const [reviewFilter, setReviewFilter] = useState("전체");
@@ -63,72 +59,17 @@ export function MockExam({ signedIn, viewerKey }: { signedIn: boolean; viewerKey
       (reviewFilter === "미응답" && choices[id] === undefined) ||
       (reviewFilter === "표시" && draft?.marked.includes(id)),
   );
-  function persist(next: Draft | null) {
-    setDraft(next);
-    try {
-      if (next) localStorage.setItem(storageKey, JSON.stringify(next));
-      else localStorage.removeItem(storageKey);
-      setStorageError("");
-    } catch {
-      setStorageError("브라우저 임시 저장을 사용할 수 없습니다. 창을 닫기 전에 제출하세요.");
-    }
-  }
-  async function loadHistory() {
-    if (!signedIn) return;
-    try {
-      const r = await fetch("/api/exams");
-      const d = (await r.json()) as { attempts: ExamAttempt[]; error?: string };
-      if (!r.ok) throw Error(d.error);
-      setHistory(d.attempts);
-    } catch (e) {
-      setError((e as Error).message || "응시 기록을 불러오지 못했습니다.");
-    }
-  }
-  useEffect(() => {
-    try {
-      const raw = localStorage.getItem(storageKey);
-      if (raw) {
-        const d = JSON.parse(raw);
-        if (
-          typeof d.attemptId === "string" &&
-          /^[a-f0-9-]{36}$/.test(d.attemptId) &&
-          ["learn", "exam"].includes(d.mode) &&
-          validateChoices(d.choices, exam.questionIds) &&
-          Array.isArray(d.marked) &&
-          d.marked.every(
-            (id: unknown) => typeof id === "string" && exam.questionIds.includes(id),
-          ) &&
-          Number.isInteger(d.index) &&
-          d.index >= 0 &&
-          d.index < 100 &&
-          Number.isFinite(Date.parse(d.startedAt))
-        ) {
-          setDraft(d);
-          setIndex(d.index);
-          setNavSubject(questions[d.index].subject);
-        } else
-          setStorageError(
-            "저장된 임시 답안 형식을 읽을 수 없습니다. 새 응시를 시작할 수 있습니다.",
-          );
-      }
-    } catch {
-      setStorageError("임시 답안을 불러오지 못했습니다.");
-    }
-    setNow(Date.now());
-    setReady(true);
-    void loadHistory();
-  }, [storageKey, signedIn]);
   useEffect(() => {
     if (!draft || draft.mode !== "exam") return;
     const timer = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(timer);
   }, [draft?.attemptId, draft?.mode]);
   useEffect(() => {
-    if (expired && draft && signedIn && !busy && autoSubmitted.current !== draft.attemptId) {
+    if (expired && draft && !busy && autoSubmitted.current !== draft.attemptId) {
       autoSubmitted.current = draft.attemptId;
       void submit();
     }
-  }, [expired, draft?.attemptId, signedIn, busy]);
+  }, [expired, draft?.attemptId, busy]);
   function start() {
     const next: Draft = {
       attemptId: crypto.randomUUID(),
@@ -138,7 +79,7 @@ export function MockExam({ signedIn, viewerKey }: { signedIn: boolean; viewerKey
       index: 0,
       startedAt: new Date().toISOString(),
     };
-    persist(next);
+    setDraft(next);
     setResult(null);
     setIndex(0);
     setNavSubject(subjects[0]);
@@ -151,7 +92,7 @@ export function MockExam({ signedIn, viewerKey }: { signedIn: boolean; viewerKey
   function go(next: number) {
     setIndex(next);
     setNavSubject(questions[next].subject);
-    if (draft) persist({ ...draft, index: next });
+    if (draft) setDraft({ ...draft, index: next });
     setConfirmSubmit(false);
     requestAnimationFrame(() => {
       heading.current?.focus({ preventScroll: true });
@@ -160,7 +101,7 @@ export function MockExam({ signedIn, viewerKey }: { signedIn: boolean; viewerKey
   }
   function choose(value: number) {
     if (!draft || busy || expired) return;
-    persist({ ...draft, choices: { ...draft.choices, [current.id]: value } });
+    setDraft({ ...draft, choices: { ...draft.choices, [current.id]: value } });
     setReview((r) => {
       const copy = { ...r };
       delete copy[current.id];
@@ -208,46 +149,22 @@ export function MockExam({ signedIn, viewerKey }: { signedIn: boolean; viewerKey
       const d = (await r.json()) as Result & { error?: string };
       if (!r.ok) throw Error(d.error);
       setResult(d);
-      persist(null);
+      setDraft(null);
       setConfirmSubmit(false);
       setReviewFilter("전체");
-      void loadHistory();
     } catch (e) {
-      setError((e as Error).message || "제출하지 못했습니다. 답안은 임시 저장되어 있습니다.");
-    } finally {
-      setBusy(false);
-    }
-  }
-  async function openResult(attemptId: string) {
-    setBusy(true);
-    setError("");
-    try {
-      const r = await fetch(`/api/exams?attempt=${encodeURIComponent(attemptId)}`);
-      const d = (await r.json()) as Result & { error?: string };
-      if (!r.ok) throw Error(d.error);
-      setResult(d);
-      setIndex(0);
-      setNavSubject(subjects[0]);
-      setReviewFilter("전체");
-    } catch (e) {
-      setError((e as Error).message);
+      setError((e as Error).message || "제출하지 못했습니다. 현재 답안으로 다시 시도하세요.");
     } finally {
       setBusy(false);
     }
   }
   const theory = current.theory ?? lessons.find((l) => l.id === current.lesson)?.concept;
-  if (!ready) return <p role="status">모의고사 불러오는 중…</p>;
   return (
     <section className="exam" aria-label="정보보안기사 모의고사">
       {error && (
         <div className="notice error" role="alert">
-          {error} <button onClick={() => void loadHistory()}>기록 새로고침</button>
+          {error}
         </div>
-      )}
-      {storageError && (
-        <p className="notice" role="status">
-          {storageError}
-        </p>
       )}
       {!active && (
         <>
@@ -272,45 +189,11 @@ export function MockExam({ signedIn, viewerKey }: { signedIn: boolean; viewerKey
                   ? "시간 제한 없이 오른쪽에서 이론과 해설 확인"
                   : "150분 · 전체 제출 후 이론과 해설 공개"}
               </p>
-              <button className="primary" disabled={!signedIn || busy} onClick={start}>
+              <button className="primary" disabled={busy} onClick={start}>
                 100문항 시작
               </button>
             </div>
           </div>
-          <div className="section-heading spaced">
-            <h2>응시 기록</h2>
-            <span className="section-note">최근 20회</span>
-          </div>
-          {history.length ? (
-            <div className="study-list">
-              {history.map((h) => (
-                <article key={h.attemptId}>
-                  <div>
-                    <button
-                      className="problem-link"
-                      disabled={busy}
-                      onClick={() => void openResult(h.attemptId)}
-                    >
-                      {new Date(h.submittedAt).toLocaleString("ko-KR")} · {modeName(h.mode)}
-                    </button>
-                    <small>
-                      {h.answered}/100 응답 · {h.passed ? "기준 충족" : "기준 미달"}
-                    </small>
-                  </div>
-                  <strong>{h.score}점</strong>
-                  <button
-                    className="text-button"
-                    disabled={busy}
-                    onClick={() => void openResult(h.attemptId)}
-                  >
-                    오답 · 해설 →
-                  </button>
-                </article>
-              ))}
-            </div>
-          ) : (
-            <p className="empty">아직 제출한 모의고사가 없습니다.</p>
-          )}
         </>
       )}
       {active && (
@@ -341,11 +224,11 @@ export function MockExam({ signedIn, viewerKey }: { signedIn: boolean; viewerKey
                     setReviewFilter("전체");
                   }}
                 >
-                  응시 목록
+                  처음으로
                 </button>
               ) : (
                 <button
-                  disabled={!signedIn || busy}
+                  disabled={busy}
                   className="primary"
                   onClick={() =>
                     answered < 100 && !confirmSubmit && !expired
@@ -364,8 +247,7 @@ export function MockExam({ signedIn, viewerKey }: { signedIn: boolean; viewerKey
           </header>
           {draft && (
             <p className="exam-save-note">
-              답안은 이 브라우저에 자동 저장됩니다.
-              {draft.mode === "exam" ? " 창을 닫아도 시험 시간은 계속 흐릅니다." : ""}
+              답안과 결과는 저장하지 않습니다. 화면을 벗어나면 초기화됩니다.
             </p>
           )}
           {result && (
@@ -405,7 +287,7 @@ export function MockExam({ signedIn, viewerKey }: { signedIn: boolean; viewerKey
                     className="text-button"
                     aria-pressed={draft.marked.includes(current.id)}
                     onClick={() =>
-                      persist({
+                      setDraft({
                         ...draft,
                         marked: draft.marked.includes(current.id)
                           ? draft.marked.filter((id) => id !== current.id)
@@ -447,7 +329,7 @@ export function MockExam({ signedIn, viewerKey }: { signedIn: boolean; viewerKey
                 {draft?.mode === "learn" && (
                   <button
                     className="primary"
-                    disabled={choices[current.id] === undefined || busy || !signedIn}
+                    disabled={choices[current.id] === undefined || busy}
                     onClick={() => void explain()}
                   >
                     정답 · 해설 확인

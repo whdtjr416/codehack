@@ -93,10 +93,10 @@ test("코딩 30과제의 단계·채점 기준·서버 완료 ID를 연결한다
   }
 });
 
-test("Control R과 한글 자판을 처리하고 Command R은 새로고침으로 보존한다", () => {
+test("Command·Control Enter로 실행하고 R 단축키는 브라우저에 맡긴다", () => {
   const event = {
-    key: "r",
-    code: "KeyR",
+    key: "Enter",
+    code: "Enter",
     metaKey: false,
     ctrlKey: true,
     altKey: false,
@@ -104,15 +104,16 @@ test("Control R과 한글 자판을 처리하고 Command R은 새로고침으로
     isComposing: false,
   };
   assert.equal(isCodingRunShortcut(event), true);
-  assert.equal(isCodingRunShortcut({ ...event, key: "ㄱ" }), true);
-  assert.equal(isCodingRunShortcut({ ...event, metaKey: true, ctrlKey: false }), false);
+  assert.equal(isCodingRunShortcut({ ...event, metaKey: true, ctrlKey: false }), true);
   for (const variation of [
     { ctrlKey: false },
-    { metaKey: true },
     { shiftKey: true },
     { altKey: true },
     { isComposing: true },
     { key: "s", code: "KeyS" },
+    { key: "r", code: "KeyR" },
+    { key: "ㄱ", code: "KeyR" },
+    { key: "r", code: "KeyR", metaKey: true, ctrlKey: false },
   ])
     assert.equal(isCodingRunShortcut({ ...event, ...variation }), false);
 });

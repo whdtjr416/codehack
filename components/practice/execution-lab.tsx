@@ -22,6 +22,7 @@ export function useExecutionLab(exercise: Exercise | undefined, onPass: () => Pr
   const pass = useRef(onPass);
   pass.current = onPass;
   const lock = useRef(false);
+  const resetDraft = useRef<{ id: string; source: string } | null>(null);
   useEffect(() => {
     if (!exercise) {
       setResult(null);
@@ -32,7 +33,8 @@ export function useExecutionLab(exercise: Exercise | undefined, onPass: () => Pr
     setPhase("loading");
     setError("");
     setResult(null);
-    setSource("");
+    setSource(resetDraft.current?.id === exercise.id ? resetDraft.current.source : "");
+    resetDraft.current = null;
     setParams(exercise.params || "[]");
     setHistory([]);
     lock.current = false;
@@ -137,6 +139,10 @@ export function useExecutionLab(exercise: Exercise | undefined, onPass: () => Pr
     execute,
     cancel,
     reset: () => setGeneration((g) => g + 1),
+    resetKeepingSource: () => {
+      if (exercise) resetDraft.current = { id: exercise.id, source };
+      setGeneration((g) => g + 1);
+    },
   };
 }
 export type ExecutionLab = ReturnType<typeof useExecutionLab>;

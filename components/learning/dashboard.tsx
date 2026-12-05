@@ -7,17 +7,21 @@ import {
   Flag,
   Crosshair,
   ShieldCheck,
-  BarChart3,
-  NotebookPen,
   Code2,
+  Package as PackageIcon,
 } from "lucide-react";
+import { GuidedPracticeCourse } from "../practice/guided-course";
+import { linuxBasics, sqlBasics } from "../../lib/content/practice/basics";
+import { PentestBasicsCourse } from "../pentest/basics-course";
 import { MockExam } from "../exams/mock-exam";
 import { CodingCourse } from "../coding/coding-course";
-import { codingTasks } from "../../lib/content/coding/tasks";
+import { PackageCourse } from "../package/package-course";
+import { packageStages } from "../../lib/content/package/course";
+import { PentestTerminalCourse } from "../pentest/terminal-course";
+import { terminalLabs } from "../../lib/content/pentest/terminal-labs";
 import { QuestionList } from "./question-list";
 import { CodeText } from "../editor/code-editor";
 import { challenges } from "../../lib/content/ctf/challenges";
-import { roadmap } from "../../lib/content/checklist";
 import { exercises, exerciseFor } from "../../lib/content/practice/exercises";
 import { writtenSolutions } from "../../lib/content/written-solutions";
 import { ExecutionEditor, ExecutionOutput, useExecutionLab } from "../practice/execution-lab";
@@ -36,8 +40,6 @@ import {
 type QuizResult = { choice: number; correct: boolean; attempts: number };
 type TrainingState = {
   solved: string[];
-  notes: Record<string, string>;
-  weeks: number[];
   completed: string[];
   quiz: Record<string, QuizResult>;
 };
@@ -50,21 +52,22 @@ type ActionResult = {
   attempts?: number;
   solution?: { answer: string; explanation: string[]; code?: string };
 };
-const empty: TrainingState = { solved: [], notes: {}, weeks: [], completed: [], quiz: {} };
+const empty: TrainingState = { solved: [], completed: [], quiz: {} };
 const navigation = [
-  { label: "학습", items: ["리눅스 명령어", "DB · SQL", "코드 짜기", "CTF", "모의해킹"] },
-  { label: "시험", items: ["정보보안기사"] },
-  { label: "기록", items: ["학습 현황", "노트"] },
+  {
+    label: "기초 학습",
+    items: ["리눅스 명령어", "DB · SQL", "코드 짜기", "모의해킹"],
+  },
+  { label: "도전", items: ["CTF", "패키지 학습", "정보보안기사"] },
 ];
 const navigationIcons = {
+  "패키지 학습": PackageIcon,
   "리눅스 명령어": Terminal,
   "DB · SQL": Database,
   "코드 짜기": Code2,
   CTF: Flag,
   모의해킹: Crosshair,
   정보보안기사: ShieldCheck,
-  "학습 현황": BarChart3,
-  노트: NotebookPen,
 };
 const catalog = [
   ...challenges.map((c) => ({ id: c.id, title: c.title, group: "CTF" })),
@@ -75,20 +78,14 @@ const analysisTemplate =
 const reportTemplate =
   "## 작업 범위와 승인\n\n## 발견사항 요약\n\n## 재현 조건과 증거\n\n## 원인과 영향 (사실 / 추정 구분)\n\n## 수정안\n\n## 재검증 결과\n- 비정상 요청:\n- 정상 기능:\n\n## 잔여 위험과 한계\n";
 
-export default function Dashboard({
-  signedIn,
-  viewerKey,
-}: {
-  signedIn: boolean;
-  viewerKey: string;
-}) {
-  const [tab, setTab] = useState("학습 현황");
+export default function Dashboard() {
+  const [tab, setTab] = useState("리눅스 명령어");
+  const [practiceMode, setPracticeMode] = useState("따라 배우기");
   const [state, setState] = useState<TrainingState>(empty);
-  const [loaded, setLoaded] = useState(!signedIn);
-  const [error, setError] = useState("");
   const [examMode, setExamMode] = useState("모의고사");
+  const [pentestMode, setPentestMode] = useState("따라 배우기");
+  const [terminalSelected, setTerminalSelected] = useState<string | null>(null);
   const [subject, setSubject] = useState("전체 과목");
-  const [noteGroup, setNoteGroup] = useState("전체");
   const [selected, setSelected] = useState<string | null>(null);
   const [flag, setFlag] = useState("");
   const [choice, setChoice] = useState<number | null>(null);
@@ -103,8 +100,6 @@ export default function Dashboard({
   const [busy, setBusy] = useState(false);
   const [hint, setHint] = useState(0);
   const [note, setNote] = useState("");
-  const [saveMessage, setSaveMessage] = useState("");
-  const savedDraft = useRef("");
   const [labMode, setLabMode] = useState("vulnerable");
   const [labUser, setLabUser] = useState("alice");
   const [labDocument, setLabDocument] = useState("2");
@@ -118,32 +113,13 @@ export default function Dashboard({
   const practice = practices.find((c) => c.id === selected);
   const pentest = pentests.find((c) => c.id === selected);
   const working = busy || lab.phase === "running";
-  const canWrite = signedIn && loaded && !working;
-  const score = challenges
-    .filter((c) => state.solved.includes(c.id))
-    .reduce((s, c) => s + c.points, 0);
-  const total = challenges.reduce((s, c) => s + c.points, 0);
+  const canWrite = !working;
   const wrong = quizzes.filter((q) => state.quiz[q.id] && !state.quiz[q.id].correct);
-  const quizCorrect = quizzes.filter((q) => state.quiz[q.id]?.correct).length;
-  const labCompleted = pentests.filter((p) => state.completed.includes(p.id)).length;
-  const noteItems = catalog.filter((c) => state.notes[c.id]?.trim());
+  const labCompleted = [...pentests, ...terminalLabs].filter((p) =>
+    state.completed.includes(p.id),
+  ).length;
   const topic = topics.find((t) => t.title === tab);
 
-  async function load() {
-    setError("");
-    try {
-      const r = await fetch("/api/training");
-      const d = (await r.json()) as TrainingState & { error?: string };
-      if (!r.ok) throw Error(d.error || "기록을 불러오지 못했습니다.");
-      setState({ ...empty, ...d });
-      setLoaded(true);
-    } catch (e) {
-      setError((e as Error).message);
-    }
-  }
-  useEffect(() => {
-    if (signedIn) void load();
-  }, [signedIn]);
   useEffect(() => {
     if (!selected) return;
     const keydown = (e: KeyboardEvent) => {
@@ -172,54 +148,50 @@ export default function Dashboard({
 
   function close() {
     if (working) return;
-    if (note !== savedDraft.current && !window.confirm("저장하지 않은 노트가 있습니다. 닫을까요?"))
-      return;
     setSelected(null);
     requestAnimationFrame(() => returnFocus.current?.focus());
   }
   function navigate(name: string) {
     if (working) return;
-    if (
-      selected &&
-      note !== savedDraft.current &&
-      !window.confirm("저장하지 않은 노트가 있습니다. 메뉴를 이동할까요?")
-    )
-      return;
     setSelected(null);
+    setPracticeMode("따라 배우기");
+    setPentestMode("따라 배우기");
     setTab(name);
   }
   function open(id: string) {
     if (working) return;
-    if (
-      selected &&
-      note !== savedDraft.current &&
-      !window.confirm("저장하지 않은 노트가 있습니다. 다른 항목을 열까요?")
-    )
-      return;
     const item = catalog.find((c) => c.id === id);
     if (!item) return;
+    if (packageStages.some((stage) => stage.id === id)) {
+      setSelected(null);
+      setTab("패키지 학습");
+      return;
+    }
+    if (terminalLabs.some((lab) => lab.id === id)) {
+      setSelected(null);
+      setTab("모의해킹");
+      setPentestMode("터미널 실습");
+      setTerminalSelected(id);
+      return;
+    }
     if (!selected) returnFocus.current = document.activeElement as HTMLElement | null;
-    const initial =
-      state.notes[id] ??
-      (id.startsWith("pentest-")
-        ? reportTemplate
-        : id.startsWith("practical-")
-          ? "## 나의 답안\n\n## 채점 기준과 비교\n\n## 보완할 내용\n"
-          : id.startsWith("lesson-")
-            ? "## 핵심 개념\n\n## 직접 설명한 내용\n\n## 확인이 필요한 부분\n"
-            : analysisTemplate);
+    const initial = id.startsWith("pentest-")
+      ? reportTemplate
+      : id.startsWith("practical-")
+        ? "## 나의 답안\n\n## 채점 기준과 비교\n\n## 보완할 내용\n"
+        : id.startsWith("lesson-")
+          ? "## 핵심 개념\n\n## 직접 설명한 내용\n\n## 확인이 필요한 부분\n"
+          : analysisTemplate;
     setSelected(id);
     setFlag("");
     setChoice(state.quiz[id]?.choice ?? null);
     setQuizFeedback(null);
     setCtfFeedback(null);
-    setReviewed(!!state.notes[id]?.trim());
+    setReviewed(false);
     setProgressMessage("");
     setHint(0);
     setMessage("");
-    setSaveMessage("");
     setNote(initial);
-    savedDraft.current = initial;
     setLabResult("");
   }
   async function mutate(payload: unknown): Promise<ActionResult> {
@@ -229,7 +201,7 @@ export default function Dashboard({
       body: JSON.stringify(payload),
     });
     const d = (await r.json()) as ActionResult;
-    if (!r.ok) throw Error(d.error || "저장에 실패했습니다.");
+    if (!r.ok) throw Error(d.error || "채점에 실패했습니다.");
     return d;
   }
   async function submit(e: React.FormEvent) {
@@ -260,7 +232,14 @@ export default function Dashboard({
       setQuizFeedback(d);
       setState((s) => ({
         ...s,
-        quiz: { ...s.quiz, [quiz.id]: { choice, correct: !!d.correct, attempts: d.attempts || 1 } },
+        quiz: {
+          ...s.quiz,
+          [quiz.id]: {
+            choice,
+            correct: !!d.correct,
+            attempts: (s.quiz[quiz.id]?.attempts ?? 0) + 1,
+          },
+        },
       }));
     } catch (e) {
       setMessage((e as Error).message);
@@ -268,53 +247,13 @@ export default function Dashboard({
       setBusy(false);
     }
   }
-  async function save() {
-    if (!active) return;
-    const body = note;
-    setBusy(true);
-    setSaveMessage("");
-    try {
-      await mutate({ action: "note", id: active.id, body });
-      setState((s) => ({ ...s, notes: { ...s.notes, [active.id]: body } }));
-      savedDraft.current = body;
-      setSaveMessage("저장했습니다.");
-      return true;
-    } catch (e) {
-      setSaveMessage((e as Error).message);
-      return false;
-    } finally {
-      setBusy(false);
-    }
-  }
-  async function toggleComplete(id: string) {
-    setBusy(true);
-    try {
-      const completed = !state.completed.includes(id);
-      await mutate({ action: "complete", id, completed });
-      setState((s) => ({
-        ...s,
-        completed: completed ? [...s.completed, id] : s.completed.filter((x) => x !== id),
-      }));
-    } catch (e) {
-      setError((e as Error).message);
-    } finally {
-      setBusy(false);
-    }
-  }
-  async function toggleTrack(week: number) {
-    setBusy(true);
-    try {
-      const completed = !state.weeks.includes(week);
-      await mutate({ action: "week", week, completed });
-      setState((s) => ({
-        ...s,
-        weeks: completed ? [...s.weeks, week] : s.weeks.filter((w) => w !== week),
-      }));
-    } catch (e) {
-      setError((e as Error).message);
-    } finally {
-      setBusy(false);
-    }
+  function toggleComplete(id: string) {
+    setState((s) => ({
+      ...s,
+      completed: s.completed.includes(id)
+        ? s.completed.filter((item) => item !== id)
+        : [...s.completed, id],
+    }));
   }
   async function runLab() {
     setBusy(true);
@@ -333,37 +272,21 @@ export default function Dashboard({
   }
   async function recordExercise() {
     const id = selected;
-    if (!id || !exercises.some((e) => e.id === id) || !signedIn || !loaded) return;
-    try {
-      await mutate({ action: "complete", id, completed: true });
-      setState((s) => ({ ...s, completed: Array.from(new Set([...s.completed, id])) }));
-      setProgressMessage("완료 기록 저장됨");
-    } catch {
-      setProgressMessage("완료 기록 저장 실패. 다시 실행하면 재시도합니다.");
-    }
+    if (!id || !exercises.some((e) => e.id === id)) return;
+    setState((s) => ({ ...s, completed: Array.from(new Set([...s.completed, id])) }));
+    setProgressMessage("완료");
   }
   async function recordCoding(id: string, completed = true) {
-    if (!signedIn)
-      return completed
-        ? "완료 기록은 이 브라우저에 저장됩니다."
-        : "이 단계의 코드를 초기화했습니다.";
-    try {
-      await mutate({ action: "complete", id, completed });
-      setState((s) => ({
-        ...s,
-        completed: completed
-          ? Array.from(new Set([...s.completed, id]))
-          : s.completed.filter((item) => item !== id),
-      }));
-      return completed ? "완료 기록 저장됨" : "이 단계의 코드를 초기화했습니다.";
-    } catch {
-      return completed
-        ? "서버 기록 저장 실패. 코드는 보관되며 다시 실행하면 재시도합니다."
-        : "서버 완료 기록 초기화 실패. 다시 초기화하면 재시도합니다.";
-    }
+    setState((s) => ({
+      ...s,
+      completed: completed
+        ? Array.from(new Set([...s.completed, id]))
+        : s.completed.filter((item) => item !== id),
+    }));
+    return completed ? "완료" : "이 단계의 코드를 초기화했습니다.";
   }
-  async function reviewAnswer() {
-    if (await save()) setReviewed(true);
+  async function recordPentest(id: string) {
+    return recordCoding(id);
   }
   async function revealCtf() {
     if (!challenge || !canWrite) return;
@@ -376,17 +299,6 @@ export default function Dashboard({
     } finally {
       setBusy(false);
     }
-  }
-  function exportNotes() {
-    const body = noteItems
-      .map((c) => `# ${c.title}\n분류: ${c.group}\n\n${state.notes[c.id]}`)
-      .join("\n\n---\n\n");
-    const url = URL.createObjectURL(new Blob([body], { type: "text/markdown;charset=utf-8" }));
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = "코드핵-노트.md";
-    a.click();
-    URL.revokeObjectURL(url);
   }
   const completionButton = (id: string) => (
     <button
@@ -458,11 +370,6 @@ export default function Dashboard({
       })}
     </div>
   );
-  const noteMatches = (c: (typeof catalog)[number]) =>
-    noteGroup === "전체" ||
-    (topics.find((t) => t.title === noteGroup)?.items.includes(c.id) ??
-      c.group.startsWith(noteGroup));
-
   const sequence =
     exercise && exercises.some((e) => e.id === selected)
       ? exercises.filter((e) => e.engine === exercise.engine)
@@ -486,24 +393,21 @@ export default function Dashboard({
         id="note"
         maxLength={8000}
         value={note}
-        onChange={(e) => {
-          setNote(e.target.value);
-          setSaveMessage("");
-        }}
+        onChange={(e) => setNote(e.target.value)}
         rows={8}
-        disabled={!signedIn || !loaded || working}
+        disabled={working}
       />
       <div className="note-actions">
-        <span role="status">
-          {saveMessage || (note !== savedDraft.current ? "저장하지 않은 변경사항" : "")}
-        </span>
-        <button
-          className="primary"
-          disabled={!canWrite || !note.trim()}
-          onClick={() => void (practice || pentest ? reviewAnswer() : save())}
-        >
-          {practice || pentest ? "답안 저장 · 해설 보기" : "노트 저장"}
-        </button>
+        <span>작성 내용은 저장되지 않습니다.</span>
+        {(practice || pentest) && (
+          <button
+            className="primary"
+            disabled={!canWrite || !note.trim()}
+            onClick={() => setReviewed(true)}
+          >
+            해설 보기
+          </button>
+        )}
       </div>
     </>
   );
@@ -514,7 +418,7 @@ export default function Dashboard({
         본문으로 이동
       </a>
       <aside className="sidebar">
-        <button className="brand" onClick={() => navigate("학습 현황")}>
+        <button className="brand" onClick={() => navigate("리눅스 명령어")}>
           코드핵
         </button>
         <nav aria-label="주요 메뉴">
@@ -539,27 +443,21 @@ export default function Dashboard({
             </div>
           ))}
         </nav>
-        <div className="sidebar-account">
-          {signedIn ? (
-            <span>
-              <i />
-              로그인됨
-            </span>
-          ) : (
-            <a href="/signin-with-chatgpt?return_to=%2F" target="_top">
-              로그인 →
-            </a>
-          )}
-        </div>
       </aside>
       <main
         id="content"
-        className={active ? "workspace-main" : tab === "코드 짜기" ? "coding-main" : undefined}
+        className={
+          active
+            ? "workspace-main"
+            : ["코드 짜기", "패키지 학습"].includes(tab)
+              ? "coding-main"
+              : undefined
+        }
         tabIndex={-1}
       >
         {!active && (
           <>
-            {tab !== "코드 짜기" && (
+            {!["코드 짜기", "패키지 학습"].includes(tab) && (
               <div className="page-heading">
                 <h1>{tab}</h1>
                 {tab === "CTF" ? (
@@ -567,246 +465,73 @@ export default function Dashboard({
                     {state.solved.length} / {challenges.length} 해결
                   </span>
                 ) : tab === "모의해킹" ? (
-                  <span>
-                    {labCompleted} / {pentests.length} 완료
-                  </span>
+                  pentestMode !== "따라 배우기" && (
+                    <span>
+                      {labCompleted} / {pentests.length + terminalLabs.length} 완료
+                    </span>
+                  )
                 ) : tab === "정보보안기사" ? (
                   <a href={examSource.url} target="_blank" rel="noreferrer">
                     시험 안내 ↗
                   </a>
                 ) : topic ? (
-                  <span>직접 실행 · 채점</span>
-                ) : tab === "노트" ? (
-                  <button className="secondary" disabled={!noteItems.length} onClick={exportNotes}>
-                    내보내기
-                  </button>
+                  <span>
+                    {practiceMode === "따라 배우기" ? "하나씩 입력하며 배우기" : "문제 풀기"}
+                  </span>
                 ) : null}
               </div>
             )}
-            {!signedIn && (
-              <div className="notice">
-                <a href="/signin-with-chatgpt?return_to=%2F" target="_top">
-                  로그인
-                </a>
-                하면 풀이와 노트를 저장합니다.
-              </div>
-            )}
-            {error && (
-              <div className="notice error" role="alert">
-                {error} <button onClick={() => void load()}>다시 불러오기</button>
-              </div>
-            )}
-            {!loaded && !error && (
-              <p role="status" className="muted">
-                기록 불러오는 중…
-              </p>
-            )}
-
-            {tab === "학습 현황" && (
-              <>
-                <section className="category-grid" aria-label="학습 카테고리">
-                  {topics.map((t) => (
-                    <button key={t.title} onClick={() => setTab(t.title)}>
-                      <span className="category-title">
-                        {t.title}
-                        <span aria-hidden="true">↗</span>
-                      </span>
-                      <span className="category-meta">{t.summary}</span>
-                      <small>
-                        실행{" "}
-                        {
-                          exercises.filter(
-                            (e) => t.items.includes(e.id) && state.completed.includes(e.id),
-                          ).length
-                        }
-                        /{exercises.filter((e) => t.items.includes(e.id)).length} 완료
-                      </small>
-                    </button>
-                  ))}
-                  <button onClick={() => setTab("코드 짜기")}>
-                    <span className="category-title">
-                      코드 짜기<span aria-hidden="true">↗</span>
-                    </span>
-                    <span className="category-meta">HTML · CSS · 포트폴리오 사이트 제작</span>
-                    <small>
-                      {codingTasks.filter((task) => state.completed.includes(task.id)).length} /{" "}
-                      {codingTasks.length} 완료
-                    </small>
-                  </button>
-                  <button onClick={() => setTab("CTF")}>
-                    <span className="category-title">
-                      CTF<span aria-hidden="true">↗</span>
-                    </span>
-                    <span className="category-meta">웹 · 시스템 · 암호 · 리버싱 · 포렌식</span>
-                    <small>{challenges.length}개 문제</small>
-                  </button>
-                  <button onClick={() => setTab("모의해킹")}>
-                    <span className="category-title">
-                      모의해킹<span aria-hidden="true">↗</span>
-                    </span>
-                    <span className="category-meta">접근 제어 · 코드 리뷰 · 보고서</span>
-                    <small>{pentests.length}개 실습</small>
-                  </button>
-                  <button onClick={() => setTab("정보보안기사")}>
-                    <span className="category-title">
-                      정보보안기사<span aria-hidden="true">↗</span>
-                    </span>
-                    <span className="category-meta">100문항 모의고사 · 개념 · 실기</span>
-                    <small>{subjects.length}과목</small>
-                  </button>
-                </section>
-                <section className="stats" aria-label="학습 기록">
-                  <div>
-                    <span>CTF 점수</span>
-                    <strong>
-                      {score}
-                      <small> / {total}</small>
-                    </strong>
-                  </div>
-                  <div>
-                    <span>필기 연습 정답</span>
-                    <strong>
-                      {quizCorrect}
-                      <small> / {quizzes.length}</small>
-                    </strong>
-                  </div>
-                  <div>
-                    <span>모의해킹 완료</span>
-                    <strong>
-                      {labCompleted}
-                      <small> / {pentests.length}</small>
-                    </strong>
-                  </div>
-                  <div>
-                    <span>노트</span>
-                    <strong>{noteItems.length}</strong>
-                  </div>
-                </section>
-                <div className="section-heading spaced">
-                  <h2>과목별 진도</h2>
-                  <button
-                    className="text-button"
-                    onClick={() => {
-                      setExamMode("오답 복습");
-                      setSubject("전체 과목");
-                      setTab("정보보안기사");
-                    }}
-                  >
-                    오답 {wrong.length} →
-                  </button>
-                </div>
-                <div className="table-wrap">
-                  <table className="subject-table">
-                    <thead>
-                      <tr>
-                        <th>과목</th>
-                        <th>개념 완료</th>
-                        <th>최근 정답</th>
-                        <th>오답</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {subjects.map((s) => (
-                        <tr key={s}>
-                          <td>
-                            <button
-                              className="problem-link"
-                              onClick={() => {
-                                setSubject(s);
-                                setExamMode("개념 학습");
-                                setTab("정보보안기사");
-                              }}
-                            >
-                              {s}
-                            </button>
-                          </td>
-                          <td>
-                            {
-                              lessons.filter(
-                                (l) => l.subject === s && state.completed.includes(l.id),
-                              ).length
-                            }
-                            /{lessons.filter((l) => l.subject === s).length}
-                          </td>
-                          <td>
-                            {
-                              quizzes.filter((q) => q.subject === s && state.quiz[q.id]?.correct)
-                                .length
-                            }
-                            /{quizzes.filter((q) => q.subject === s).length}
-                          </td>
-                          <td>{wrong.filter((q) => q.subject === s).length}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-                <details className="track-details">
-                  <summary>
-                    학습 체크리스트{" "}
-                    <span>
-                      {state.weeks.length} / {roadmap.length}
-                    </span>
-                  </summary>
-                  <div className="track-list">
-                    {roadmap.map((w, i) => (
-                      <article key={w[0]}>
-                        <div>
-                          <h2>{w[0]}</h2>
-                          <p>{w[2]}</p>
-                        </div>
-                        <button
-                          aria-pressed={state.weeks.includes(i + 1)}
-                          disabled={!canWrite}
-                          className={
-                            state.weeks.includes(i + 1) ? "track-check checked" : "track-check"
-                          }
-                          onClick={() => void toggleTrack(i + 1)}
-                        >
-                          {state.weeks.includes(i + 1) ? "✓ 완료" : "완료 표시"}
-                        </button>
-                      </article>
-                    ))}
-                  </div>
-                </details>
-              </>
-            )}
-
             {tab === "코드 짜기" && (
-              <CodingCourse
-                key={viewerKey}
-                viewerKey={viewerKey}
-                completed={state.completed}
-                onComplete={recordCoding}
-              />
+              <CodingCourse completed={state.completed} onComplete={recordCoding} />
             )}
+            {tab === "패키지 학습" && <PackageCourse onComplete={recordPentest} />}
 
             {topic && (
               <>
-                <div className="section-heading">
-                  <h2>실행 실습</h2>
-                  <span className="section-note">
-                    {topic.title === "리눅스 명령어" ? "가상 Bash" : "SQLite"}
-                  </span>
+                <div className="beginner-mode-tabs" aria-label="학습 방식">
+                  {["따라 배우기", "문제 풀기"].map((mode) => (
+                    <button
+                      key={mode}
+                      aria-pressed={practiceMode === mode}
+                      onClick={() => setPracticeMode(mode)}
+                    >
+                      {mode}
+                    </button>
+                  ))}
                 </div>
-                <QuestionList
-                  key={topic.title}
-                  label={topic.title}
-                  onOpen={open}
-                  items={exercises
-                    .filter((e) => topic.items.includes(e.id))
-                    .map((e) => ({
-                      id: e.id,
-                      title: e.title,
-                      category: e.topic ?? "기초 실습",
-                      level: practiceDifficulty(e.topic),
-                      status: itemStatus(e.id),
-                    }))}
-                />
-                <div className="section-heading spaced">
-                  <h2>개념 · 연습 문제</h2>
-                </div>
-                {topicList(topic.items.filter((id) => !exercises.some((e) => e.id === id)))}
+                {practiceMode === "따라 배우기" ? (
+                  <GuidedPracticeCourse
+                    key={topic.title}
+                    lessons={topic.title === "리눅스 명령어" ? linuxBasics : sqlBasics}
+                  />
+                ) : (
+                  <>
+                    <div className="section-heading">
+                      <h2>실행 실습</h2>
+                      <span className="section-note">
+                        {topic.title === "리눅스 명령어" ? "가상 Bash" : "SQLite"}
+                      </span>
+                    </div>
+                    <QuestionList
+                      key={topic.title}
+                      label={topic.title}
+                      onOpen={open}
+                      items={exercises
+                        .filter((e) => topic.items.includes(e.id))
+                        .map((e) => ({
+                          id: e.id,
+                          title: e.title,
+                          category: e.topic ?? "기초 실습",
+                          level: practiceDifficulty(e.topic),
+                          status: itemStatus(e.id),
+                        }))}
+                    />
+                    <div className="section-heading spaced">
+                      <h2>개념 · 연습 문제</h2>
+                    </div>
+                    {topicList(topic.items.filter((id) => !exercises.some((e) => e.id === id)))}
+                  </>
+                )}
               </>
             )}
 
@@ -840,7 +565,7 @@ export default function Dashboard({
                     </button>
                   ))}
                 </div>
-                {examMode === "모의고사" && <MockExam signedIn={signedIn} viewerKey={viewerKey} />}
+                {examMode === "모의고사" && <MockExam />}
                 {examMode !== "모의고사" && (
                   <div className="section-heading">
                     {filteredSubject}
@@ -927,53 +652,46 @@ export default function Dashboard({
 
             {tab === "모의해킹" && (
               <>
-                <p className="section-note">가상 자료 · 보고서 작성 · 예시 답안 직접 비교</p>
-                <QuestionList
-                  label="모의해킹"
-                  onOpen={open}
-                  items={pentests.map((p) => ({
-                    id: p.id,
-                    title: p.title,
-                    category: p.category,
-                    level: pentestDifficulty(p.category),
-                    status: state.completed.includes(p.id) ? "완료" : "미완료",
-                  }))}
-                />
-              </>
-            )}
-
-            {tab === "노트" && (
-              <>
-                <div className="filters">
-                  <div>
-                    {["전체", ...topics.map((t) => t.title), "CTF", "모의해킹", "정보보안기사"].map(
-                      (g) => (
-                        <button
-                          key={g}
-                          aria-pressed={noteGroup === g}
-                          className={noteGroup === g ? "selected" : ""}
-                          onClick={() => setNoteGroup(g)}
-                        >
-                          {g}
-                        </button>
-                      ),
-                    )}
-                  </div>
-                </div>
-                <div className="notes-list">
-                  {noteItems.filter(noteMatches).map((c) => (
-                    <button key={c.id} onClick={() => open(c.id)}>
-                      <div>
-                        <small>{c.group}</small>
-                        <strong>{c.title}</strong>
-                        <p>{state.notes[c.id].slice(0, 110)}</p>
-                      </div>
-                      <span aria-hidden="true">→</span>
+                <div className="pentest-mode-tabs" aria-label="모의해킹 학습 방식">
+                  {["따라 배우기", "터미널 실습", "진단 · 보고서"].map((mode) => (
+                    <button
+                      key={mode}
+                      aria-pressed={pentestMode === mode}
+                      onClick={() => setPentestMode(mode)}
+                    >
+                      {mode}
+                      {mode !== "따라 배우기" && (
+                        <span>
+                          {mode === "터미널 실습" ? terminalLabs.length : pentests.length}
+                        </span>
+                      )}
                     </button>
                   ))}
                 </div>
-                {!noteItems.filter(noteMatches).length && (
-                  <p className="empty">저장한 노트가 없습니다.</p>
+                {pentestMode === "따라 배우기" ? (
+                  <PentestBasicsCourse />
+                ) : pentestMode === "터미널 실습" ? (
+                  <PentestTerminalCourse
+                    completed={state.completed}
+                    selected={terminalSelected}
+                    onSelect={setTerminalSelected}
+                    onComplete={recordPentest}
+                  />
+                ) : (
+                  <>
+                    <p className="section-note">코드·설정·로그 분석 · 보고서 작성</p>
+                    <QuestionList
+                      label="모의해킹"
+                      onOpen={open}
+                      items={pentests.map((p) => ({
+                        id: p.id,
+                        title: p.title,
+                        category: p.category,
+                        level: pentestDifficulty(p.category),
+                        status: state.completed.includes(p.id) ? "완료" : "미완료",
+                      }))}
+                    />
+                  </>
                 )}
               </>
             )}
@@ -1214,14 +932,6 @@ export default function Dashboard({
                   </div>
                 )}
                 {exercise && <ExecutionEditor exercise={exercise} lab={lab} />}
-                {!signedIn && (
-                  <p className="notice">
-                    <a href="/signin-with-chatgpt?return_to=%2F" target="_top">
-                      로그인
-                    </a>{" "}
-                    후 풀이 기록을 저장할 수 있습니다.
-                  </p>
-                )}
                 {(practice || pentest) && !exercise ? (
                   <section className="answer-editor">{noteEditor}</section>
                 ) : (
@@ -1367,7 +1077,7 @@ export default function Dashboard({
                       <>
                         {!exercise && (
                           <p className="result-placeholder">
-                            왼쪽에서 답안을 저장하면 예시 답안과 검토 기준이 표시됩니다.
+                            왼쪽에서 답안을 작성하고 해설 보기를 누르세요.
                           </p>
                         )}
                         <button

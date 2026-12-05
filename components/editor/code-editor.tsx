@@ -30,14 +30,16 @@ export function CodeEditor({
   language,
   id = "execution-source",
   label,
+  filename,
 }: {
   value: string;
   onChange: (value: string) => void;
   onExecute: () => void;
   disabled: boolean;
-  language: "shell" | "sql" | "html" | "css";
+  language: "shell" | "sql" | "html" | "css" | "javascript";
   id?: string;
   label?: string;
+  filename?: string;
 }) {
   const highlight = useRef<HTMLPreElement>(null);
   const gutter = useRef<HTMLDivElement>(null);
@@ -46,11 +48,14 @@ export function CodeEditor({
     <div className={`code-editor${disabled ? " is-disabled" : ""}`}>
       <div className="code-editor-header">
         <span>
-          {
-            { sql: "query.sql", shell: "terminal.sh", html: "index.html", css: "style.css" }[
-              language
-            ]
-          }
+          {filename ??
+            {
+              sql: "query.sql",
+              shell: "terminal.sh",
+              html: "index.html",
+              css: "style.css",
+              javascript: "server.js",
+            }[language]}
         </span>
         <span>{language === "shell" ? "Bash" : language.toUpperCase()}</span>
       </div>
@@ -64,7 +69,10 @@ export function CodeEditor({
         </div>
         <pre className="code-highlight" aria-hidden="true" ref={highlight}>
           <code>
-            <CodeText source={value + "\n"} language={language} />
+            <CodeText
+              source={value + "\n"}
+              language={language === "javascript" ? "generic" : language}
+            />
           </code>
         </pre>
         <textarea

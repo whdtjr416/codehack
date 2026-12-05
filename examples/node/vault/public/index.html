@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>코드핵 · 로컬 문서 보관함</title>
+    <link rel="stylesheet" href="/style.css" />
+    <script src="/client.js" defer></script>
+  </head>
+  <body>
+    <main>
+      <h1>내 문서 보관함</h1>
+      <p id="status" role="status">로그인해 문서를 관리하세요.</p>
+      <form id="login-form">
+        <label>아이디 <input name="username" autocomplete="username" required /></label>
+        <label
+          >비밀번호 <input name="password" type="password" autocomplete="current-password" required
+        /></label>
+        <button type="submit">로그인</button>
+      </form>
+      <section id="document-area" hidden>
+        <button id="logout" type="button">로그아웃</button>
+        <h2>내 문서</h2>
+        <button id="refresh" type="button">목록 새로고침</button>
+        <ul id="documents"></ul>
+        <form id="document-form">
+          <label>제목 <input name="title" required /></label>
+          <label>내용 <textarea name="content" required></textarea></label>
+          <button type="submit">문서 저장</button>
+        </form>
+      </section>
+    </main>
+    <section class="request-log">
+      <h2>HTTP 요청 기록</h2>
+      <pre id="request-log" aria-live="polite"></pre>
+    </section>
+  </body>
+</html>

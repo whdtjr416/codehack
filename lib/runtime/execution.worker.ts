@@ -1,4 +1,5 @@
 import { exercises } from "../content/practice/exercises";
+import { guidedExercises } from "../content/practice/basics";
 import type { ExecutionResult } from "./types";
 let run:
   | ((source: string, id: string, params?: string) => ExecutionResult | Promise<ExecutionResult>)
@@ -17,7 +18,7 @@ self.onmessage = async (
   const message = event.data;
   try {
     if (message.type === "init") {
-      const exercise = exercises.find((e) => e.id === message.id);
+      const exercise = [...exercises, ...guidedExercises].find((e) => e.id === message.id);
       if (!exercise) throw new Error("실습을 찾을 수 없습니다.");
       exerciseId = exercise.id;
       if (exercise.engine === "linux") {

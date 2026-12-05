@@ -1,79 +1,57 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { ArrowLeft, ArrowRight, Check, Download, Monitor, Smartphone } from "lucide-react";
+import { ArrowRight, Check, Download, Monitor, Smartphone } from "lucide-react";
 import { CodeEditor, CodeText } from "../editor/code-editor";
 import { codingGroups, codingTasks } from "../../lib/content/coding/tasks";
-import type { CodingGroup, CodingSource, CodingTask } from "../../lib/content/coding/types";
+import type { CodingCheck, CodingSource, CodingTask } from "../../lib/content/coding/types";
+import { codingGuide } from "../../lib/content/coding/guided";
 import { codingDocument, codingPreview } from "../../lib/coding/preview";
 import { isCodingRunShortcut } from "../../lib/coding/keyboard";
 import {
-  codingStorageKey,
   emptyCodingProgress,
   initialCodingSource,
-  parseCodingProgress,
   type CodingProgress,
 } from "../../lib/coding/storage";
 import type { CodingResult } from "../../lib/coding/grading";
 
 export function CodingCourse({
-  viewerKey,
   completed,
   onComplete,
 }: {
-  viewerKey: string;
   completed: string[];
   onComplete: (id: string, completed?: boolean) => Promise<string>;
 }) {
   const [progress, setProgress] = useState<CodingProgress>(emptyCodingProgress);
   const progressRef = useRef(progress);
-  const [ready, setReady] = useState(false);
-  const [storageError, setStorageError] = useState("");
-  const readFailed = useRef(false);
-  const [selected, setSelected] = useState<string | null>(null);
-  const [group, setGroup] = useState<CodingGroup>("HTML 기초");
-  const key = codingStorageKey(viewerKey);
-  useEffect(() => {
-    try {
-      const saved = parseCodingProgress(localStorage.getItem(key), codingTasks);
-      progressRef.current = saved;
-      setProgress(saved);
-      setSelected(saved.lastId);
-      setGroup(codingTasks.find((item) => item.id === saved.lastId)?.group ?? "HTML 기초");
-      readFailed.current = false;
-    } catch {
-      readFailed.current = true;
-      setStorageError(
-        "저장된 코드를 읽을 수 없습니다. 원본은 보존하며 이번 코드는 다운로드로 보관하세요.",
-      );
-    }
-    setReady(true);
-  }, [key]);
+  const [selected, setSelected] = useState(codingTasks[0].id);
+  const [steps, setSteps] = useState<Record<string, number>>({});
+  const stepsRef = useRef(steps);
+  const lessonList = useRef<HTMLDetailsElement>(null);
+  function updateStep(id: string, value: number) {
+    const next = { ...stepsRef.current, [id]: value };
+    stepsRef.current = next;
+    setSteps(next);
+  }
 
   function update(next: CodingProgress) {
     progressRef.current = next;
     setProgress(next);
-    if (readFailed.current) return;
-    try {
-      localStorage.setItem(key, JSON.stringify(next));
-      setStorageError("");
-    } catch {
-      setStorageError("브라우저 저장에 실패했습니다. 탭을 닫기 전에 HTML을 다운로드하세요.");
-    }
   }
   function open(task: CodingTask) {
     const current = progressRef.current;
+    const source = starterSource(task, current);
     update({
       ...current,
       lastId: task.id,
-      drafts: { ...current.drafts, [task.id]: { ...initialCodingSource(task, current) } },
+      drafts: { ...current.drafts, [task.id]: source },
     });
-    setGroup(task.group);
     setSelected(task.id);
+    if (lessonList.current) lessonList.current.open = false;
   }
   function edit(id: string, source: CodingSource) {
     const current = progressRef.current;
-    update({ ...current, drafts: { ...current.drafts, [id]: source } });
+    update({ ...current, lastId: id, drafts: { ...current.drafts, [id]: source } });
   }
   async function pass(id: string) {
     const current = progressRef.current;
@@ -87,80 +65,76 @@ export function CodingCourse({
     update({ ...current, drafts, completed: current.completed.filter((item) => item !== id) });
     return onComplete(id, false);
   }
-  function close() {
-    setSelected(null);
-    update({ ...progressRef.current, lastId: null });
-  }
-  const task = codingTasks.find((item) => item.id === selected);
+  const task = codingTasks.find((item) => item.id === selected) ?? codingTasks[0];
   const finished = new Set([...completed, ...progress.completed]);
-  if (!ready) return <p role="status">작성한 코드 불러오는 중…</p>;
-  if (task)
-    return (
+  const initial = starterSource(task, progress);
+  return (
+    <section className="beginner-coding" aria-label="한 단계씩 코드 짜기">
       <CodingWorkspace
-        key={`${viewerKey}:${task.id}`}
+        key={task.id}
         task={task}
-        initial={initialCodingSource(task, progress)}
+        initial={initial}
+        initialStep={steps[task.id] ?? 0}
+        onStepChange={(value) => updateStep(task.id, value)}
         onEdit={(source) => edit(task.id, source)}
         onPass={() => pass(task.id)}
-        onReset={() => resetTask(task.id)}
+        onReset={() => {
+          updateStep(task.id, 0);
+          return resetTask(task.id);
+        }}
         onOpen={open}
-        onClose={close}
-        storageError={storageError}
       />
-    );
-  return (
-    <section className="coding-course" aria-label="코드 짜기 학습">
-      <div className="page-heading">
-        <h1>코드 짜기</h1>
-        <span>
-          {codingTasks.filter((item) => finished.has(item.id)).length} / {codingTasks.length} 완료
-        </span>
-      </div>
-      {storageError && (
-        <p className="notice error" role="alert">
-          {storageError}
+      <details ref={lessonList} className="beginner-more">
+        <summary>다른 연습 고르기 · 전체 {codingTasks.length}개</summary>
+        <p className="coding-storage-note">
+          {codingTasks.filter((item) => finished.has(item.id)).length}개 완료
         </p>
-      )}
-      <div className="coding-groups" aria-label="코드 짜기 분류">
-        {codingGroups.map((name) => (
-          <button key={name} aria-pressed={group === name} onClick={() => setGroup(name)}>
-            {name}
-            <span>{codingTasks.filter((item) => item.group === name).length}</span>
-          </button>
+        {codingGroups.map((group) => (
+          <details key={group} className="beginner-more">
+            <summary>
+              {group}
+              {group === "웹사이트 만들기" ? " · 응용" : ""}
+            </summary>
+            <ol className="coding-task-list">
+              {codingTasks
+                .filter((item) => item.group === group)
+                .map((item, index) => (
+                  <li key={item.id}>
+                    <button
+                      onClick={() => open(item)}
+                      aria-current={item.id === task.id ? "step" : undefined}
+                    >
+                      <span className="coding-step">{index + 1}</span>
+                      <span className="coding-task-name">{item.title}</span>
+                      <span className={finished.has(item.id) ? "coding-done" : "muted"}>
+                        {finished.has(item.id)
+                          ? "완료"
+                          : progress.drafts[item.id]
+                            ? "작성 중"
+                            : "시작"}
+                      </span>
+                      <ArrowRight size={16} aria-hidden="true" />
+                    </button>
+                  </li>
+                ))}
+            </ol>
+          </details>
         ))}
-      </div>
-      <p className="coding-group-description">
-        {group === "웹사이트 만들기"
-          ? "앞 단계의 코드를 이어서 포트폴리오 사이트를 완성합니다."
-          : `${group === "HTML 기초" ? "요소와 문서 구조" : "스타일과 화면 배치"}를 직접 작성합니다. 실행은 Ctrl+R.`}
-      </p>
-      <ol className="coding-task-list">
-        {codingTasks
-          .filter((item) => item.group === group)
-          .map((item, index) => (
-            <li key={item.id}>
-              <button onClick={() => open(item)}>
-                <span className="coding-step">{String(index + 1).padStart(2, "0")}</span>
-                <span className="coding-task-name">
-                  {item.title}
-                  <small>
-                    {item.level}
-                    {item.previousId ? " · 이전 코드 이어쓰기" : ""}
-                  </small>
-                </span>
-                <span className={finished.has(item.id) ? "coding-done" : "muted"}>
-                  {finished.has(item.id) ? "완료" : progress.drafts[item.id] ? "작성 중" : "시작"}
-                </span>
-                <ArrowRight size={16} aria-hidden="true" />
-              </button>
-            </li>
-          ))}
-      </ol>
-      <p className="coding-storage-note">
-        코드는 이 브라우저에 자동 저장됩니다. 각 단계는 원하는 순서로 열 수 있습니다.
-      </p>
+      </details>
     </section>
   );
+}
+
+function starterSource(task: CodingTask, progress: CodingProgress): CodingSource {
+  const source = { ...initialCodingSource(task, progress) };
+  if (!progress.drafts[task.id] && task.group !== "웹사이트 만들기") {
+    if (/^<!--[^]*-->$/.test(source.html)) source.html = "";
+    if (/^\/\*[^]*\*\/$/.test(source.css)) source.css = "";
+    if (task.id === "coding-css-color") source.html = "<h1>안녕하세요</h1>";
+    if (task.id === "coding-css-type")
+      source.html = "<h1>안녕하세요</h1>\n<p>웹 개발을 배우고 있습니다.</p>";
+  }
+  return source;
 }
 
 type Run = {
@@ -169,31 +143,33 @@ type Run = {
   preview: string;
   desktop: string;
   mobile: string;
+  checks: CodingCheck[];
+  finalStep: boolean;
 };
 function CodingWorkspace({
   task,
   initial,
+  initialStep,
+  onStepChange,
   onEdit,
   onPass,
   onReset,
   onOpen,
-  onClose,
-  storageError,
 }: {
   task: CodingTask;
   initial: CodingSource;
+  initialStep: number;
+  onStepChange: (step: number) => void;
   onEdit: (source: CodingSource) => void;
   onPass: () => Promise<string>;
   onReset: () => Promise<string>;
   onOpen: (task: CodingTask) => void;
-  onClose: () => void;
-  storageError: string;
 }) {
   const [source, setSource] = useState(initial);
   const [language, setLanguage] = useState<"html" | "css">(
     task.group === "CSS 기초" ? "css" : "html",
   );
-  const [rightTab, setRightTab] = useState("미리보기");
+  const [stepIndex, setStepIndex] = useState(initialStep);
   const [mobile, setMobile] = useState(false);
   const [run, setRun] = useState<Run | null>(null);
   const [results, setResults] = useState<CodingResult[] | null>(null);
@@ -201,8 +177,7 @@ function CodingWorkspace({
   const [saving, setSaving] = useState(false);
   const [feedback, setFeedback] = useState("");
   const [resetPrompt, setResetPrompt] = useState(false);
-  const [showSolution, setShowSolution] = useState(false);
-  const [showHint, setShowHint] = useState(false);
+
   const desktopFrame = useRef<HTMLIFrameElement>(null);
   const mobileFrame = useRef<HTMLIFrameElement>(null);
   const previewFrame = useRef<HTMLIFrameElement>(null);
@@ -213,8 +188,13 @@ function CodingWorkspace({
   const alive = useRef(true);
   const performRun = useRef<() => void>(() => {});
   const passRef = useRef(onPass);
-  passRef.current = onPass;
-  currentSource.current = source;
+  useEffect(() => {
+    passRef.current = onPass;
+  }, [onPass]);
+  const guide = codingGuide(task);
+  const activeStep = guide[stepIndex] ?? guide[0];
+  const finalStep = stepIndex === guide.length - 1;
+  const exampleLanguage = task.group === "CSS 기초" ? "css" : "html";
   const sequence = codingTasks.filter((item) => item.group === task.group);
   const index = sequence.findIndex((item) => item.id === task.id);
   const nextTask =
@@ -226,19 +206,28 @@ function CodingWorkspace({
     clearTimeout(timer.current);
     const token = crypto.randomUUID();
     const code = { ...currentSource.current };
+    if (!code[exampleLanguage].replace(/<!--[^]*?-->|\/\*[^]*?\*\//g, "").trim()) {
+      runRef.current = null;
+      setResults(null);
+      setRunning(false);
+      setFeedback("위 예시를 직접 입력한 뒤 실행해 보세요.");
+      return;
+    }
     const snapshot: Run = {
       token,
       source: code,
+      checks: activeStep.checks,
+      finalStep,
       preview: codingPreview(code, `${token}-preview`, []),
       desktop: codingPreview(
         code,
         `${token}-desktop`,
-        task.checks.filter((check) => !check.viewport),
+        activeStep.checks.filter((check) => !check.viewport),
       ),
       mobile: codingPreview(
         code,
         `${token}-mobile`,
-        task.checks.filter((check) => check.viewport === "mobile"),
+        activeStep.checks.filter((check) => check.viewport === "mobile"),
       ),
     };
     runRef.current = snapshot;
@@ -247,14 +236,15 @@ function CodingWorkspace({
     setResults(null);
     setFeedback("");
     setRunning(true);
-    setRightTab("미리보기");
     timer.current = setTimeout(() => {
       runRef.current = null;
       setRunning(false);
       setFeedback("미리보기 응답이 없습니다. 코드를 확인한 뒤 다시 실행하세요.");
     }, 5000);
   }
-  performRun.current = execute;
+  useEffect(() => {
+    performRun.current = execute;
+  });
   useEffect(() => {
     alive.current = true;
     document.getElementById("coding-title")?.focus({ preventScroll: true });
@@ -282,7 +272,7 @@ function CodingWorkspace({
         return;
       }
       if (event.data.type !== "results" || parts.current[role]) return;
-      const expected = task.checks.filter((check) =>
+      const expected = current.checks.filter((check) =>
         role === "mobile" ? check.viewport === "mobile" : !check.viewport,
       );
       const received = event.data.results;
@@ -297,7 +287,7 @@ function CodingWorkspace({
       parts.current[role] = received;
       if (!parts.current.desktop || !parts.current.mobile) return;
       clearTimeout(timer.current);
-      const combined = task.checks.map((check) =>
+      const combined = current.checks.map((check) =>
         (check.viewport ? parts.current.mobile : parts.current.desktop).find(
           (result) => result.label === check.label,
         )!,
@@ -305,6 +295,7 @@ function CodingWorkspace({
       setResults(combined);
       setRunning(false);
       if (
+        current.finalStep &&
         combined.every((result) => result.passed) &&
         currentSource.current.html === current.source.html &&
         currentSource.current.css === current.source.css
@@ -336,7 +327,8 @@ function CodingWorkspace({
     onEdit(next);
   }
   function reset() {
-    const next = { ...task.starter };
+    const next = starterSource(task, emptyCodingProgress());
+    setStepIndex(0);
     setSource(next);
     currentSource.current = next;
     void onReset().then((text) => {
@@ -361,68 +353,64 @@ function CodingWorkspace({
     setTimeout(() => URL.revokeObjectURL(url), 1000);
     setFeedback("HTML 파일을 다운로드했습니다.");
   }
+  function next() {
+    if (!success || saving) return;
+    if (finalStep) {
+      if (nextTask) onOpen(nextTask);
+      return;
+    }
+    clearTimeout(timer.current);
+    runRef.current = null;
+    setRun(null);
+    setResults(null);
+    setFeedback("");
+    setStepIndex(stepIndex + 1);
+    onStepChange(stepIndex + 1);
+    document.getElementById("coding-title")?.focus({ preventScroll: true });
+  }
   return (
     <section className="coding-workspace" aria-labelledby="coding-title">
       <header className="coding-workspace-header">
         <span>
-          코드 짜기 <span className="muted">/</span> {task.group}
+          {task.group} · {index + 1} / {sequence.length}
         </span>
-        <div>
-          <button
-            aria-label="이전 코딩 단계"
-            disabled={index === 0}
-            onClick={() => onOpen(sequence[index - 1])}
-          >
-            <ArrowLeft size={16} />
-          </button>
-          <span>
-            {String(index + 1).padStart(2, "0")} / {sequence.length}
-          </span>
-          <button
-            aria-label="다음 코딩 단계"
-            disabled={!nextTask}
-            onClick={() => nextTask && onOpen(nextTask)}
-          >
-            <ArrowRight size={16} />
-          </button>
-          <button onClick={onClose}>목록</button>
-        </div>
+        <span className="beginner-stage-label">
+          {guide.length > 1
+            ? `작은 단계 ${stepIndex + 1} / ${guide.length}`
+            : "한 개씩 직접 해보기"}
+        </span>
       </header>
-      {storageError && (
-        <p className="notice error" role="alert">
-          {storageError}
-        </p>
-      )}
-      <div className="coding-columns">
+      <div className="beginner-concept">
+        <h1 id="coding-title" tabIndex={-1}>
+          {activeStep.title}
+        </h1>
+        <p>{activeStep.explanation}</p>
+        <div className="beginner-example">
+          <span>보고 직접 입력해 보세요</span>
+          <pre>
+            <code>
+              <CodeText source={activeStep.example} language={exampleLanguage} />
+            </code>
+          </pre>
+        </div>
+      </div>
+      <div className="coding-columns beginner-work-grid">
         <div className="coding-source-pane">
-          <span className="coding-level">{task.level}</span>
-          <h1 id="coding-title" tabIndex={-1}>
-            {task.title}
-          </h1>
-          <p className="coding-prompt">{task.prompt}</p>
-          <details className="coding-requirements" open={task.checks.length <= 5}>
-            <summary>
-              요구사항 <span>{task.checks.length}</span>
-            </summary>
-            <ul>
-              {task.checks.map((check, i) => (
-                <li key={i}>{check.label}</li>
-              ))}
-            </ul>
-          </details>
-          <div className="coding-editor-tabs" aria-label="편집할 파일">
-            <button aria-pressed={language === "html"} onClick={() => setLanguage("html")}>
-              HTML
-            </button>
-            <button aria-pressed={language === "css"} onClick={() => setLanguage("css")}>
-              CSS
-            </button>
-            <span>Ctrl+R</span>
-          </div>
+          <h2 className="beginner-stage-label">1. 직접 입력하기</h2>
+          {task.group === "웹사이트 만들기" && (
+            <div className="coding-editor-tabs" aria-label="편집할 파일">
+              <button aria-pressed={language === "html"} onClick={() => setLanguage("html")}>
+                HTML
+              </button>
+              <button aria-pressed={language === "css"} onClick={() => setLanguage("css")}>
+                CSS
+              </button>
+            </div>
+          )}
           <CodeEditor
             key={language}
             id={`coding-${language}`}
-            label={`${language.toUpperCase()} 코드`}
+            label={`${language.toUpperCase()} 코드 직접 입력`}
             value={source[language]}
             onChange={change}
             onExecute={execute}
@@ -430,167 +418,133 @@ function CodingWorkspace({
             language={language}
           />
           <div className="coding-actions">
+            <small>⌘ / Ctrl + Enter</small>
             <button
-              className="secondary"
-              disabled={running || saving}
-              onClick={() => setResetPrompt(true)}
+              className="primary"
+              onClick={execute}
+              aria-keyshortcuts="Meta+Enter Control+Enter"
             >
-              초기화
-            </button>
-            <small role="status">{storageError ? "저장 실패" : "브라우저에 자동 저장됨"}</small>
-            <button className="primary" onClick={execute} aria-keyshortcuts="Control+R">
-              {running ? "다시 실행" : "실행 · 채점"}
+              {running ? "다시 실행하기" : "실행하기"}
             </button>
           </div>
-          {resetPrompt && (
-            <div className="coding-reset" role="alert">
-              <p>이 단계의 코드와 완료 기록을 초기화할까요?</p>
-              <button onClick={() => setResetPrompt(false)}>취소</button>
-              <button onClick={reset}>코드 초기화</button>
-            </div>
-          )}
-          <p className="coding-editor-note">
-            HTML 탭에는 본문 요소를 작성합니다. 이미지 예제는 avatar.svg를 사용하세요.
-          </p>
         </div>
         <div className="coding-result-pane">
-          <div className="coding-output-tabs">
-            <div aria-label="결과 보기">
-              {["미리보기", "이론 · 풀이"].map((name) => (
-                <button
-                  key={name}
-                  aria-pressed={rightTab === name}
-                  onClick={() => setRightTab(name)}
-                >
-                  {name}
-                </button>
-              ))}
-            </div>
-            <div aria-label="미리보기 화면 크기">
-              <button
-                aria-label="데스크톱 미리보기"
-                aria-pressed={!mobile}
-                onClick={() => setMobile(false)}
-              >
-                <Monitor size={19} />
-              </button>
-              <button
-                aria-label="모바일 미리보기"
-                aria-pressed={mobile}
-                onClick={() => setMobile(true)}
-              >
-                <Smartphone size={19} />
-              </button>
-            </div>
-          </div>
-          <div hidden={rightTab !== "미리보기"}>
-            <div className={`coding-preview${mobile ? " mobile" : ""}`}>
-              {run ? (
-                <iframe
-                  ref={previewFrame}
-                  key={`${run.token}-preview`}
-                  title="내 웹사이트 미리보기"
-                  sandbox="allow-scripts"
-                  referrerPolicy="no-referrer"
-                  srcDoc={run.preview}
-                />
-              ) : (
-                <div className="coding-preview-empty">
-                  <Monitor size={28} />
-                  <p>작성한 웹사이트가 여기에 표시됩니다.</p>
-                  <span>실행 · 채점 또는 Ctrl+R</span>
-                </div>
-              )}
-            </div>
-            <p className="coding-preview-size">
-              {mobile ? "모바일 · 최대 390px" : "현재 작업 영역 너비"} · 배치 검사는 960px / 390px
-            </p>
-            <section className="coding-results" aria-label="코딩 채점 결과" aria-live="polite">
-              <header>
-                <h2>채점 결과</h2>
-                <span className={success ? "coding-done" : "muted"}>
-                  {running
-                    ? "확인 중…"
-                    : results
-                      ? `${results.filter((result) => result.passed).length} / ${results.length} 통과`
-                      : "실행 대기"}
-                </span>
-              </header>
-              {dirty && (
-                <p className="coding-stale">코드가 변경되었습니다. Ctrl+R로 다시 실행하세요.</p>
-              )}
-              {results ? (
-                <ul>
-                  {results.map((result, i) => (
-                    <li key={i}>
-                      <span className={result.passed ? "coding-done" : "coding-fail"}>
-                        {result.passed ? <Check size={16} /> : "○"}
-                      </span>
-                      {result.label}
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <p>실행하면 요구사항별 결과를 확인할 수 있습니다.</p>
-              )}
-            </section>
-          </div>
-          {rightTab === "이론 · 풀이" && (
-            <section className="coding-theory">
-              <h2>핵심 이론</h2>
-              <p>{task.theory}</p>
-              <button
-                className="secondary"
-                aria-expanded={showHint}
-                onClick={() => setShowHint(!showHint)}
-              >
-                힌트 {showHint ? "닫기" : "보기"}
-              </button>
-              {showHint && <p>{task.hint}</p>}
-              <button
-                className="secondary"
-                aria-expanded={showSolution}
-                onClick={() => setShowSolution(!showSolution)}
-              >
-                예시 풀이 {showSolution ? "닫기" : "보기"}
-              </button>
-              {showSolution && (
-                <>
-                  <p>{task.explanation}</p>
-                  <h3>HTML</h3>
-                  <pre>
-                    <CodeText source={task.solution.html} language="html" />
-                  </pre>
-                  {task.solution.css && (
-                    <>
-                      <h3>CSS</h3>
-                      <pre>
-                        <CodeText source={task.solution.css} language="css" />
-                      </pre>
-                    </>
-                  )}
-                </>
-              )}
-            </section>
-          )}
-          <div className="coding-result-actions">
-            <button className="secondary" onClick={download}>
-              <Download size={15} /> HTML 다운로드
-            </button>
-            {success && nextTask && (
-              <button className="primary" onClick={() => onOpen(nextTask)}>
-                다음 단계 <ArrowRight size={15} />
-              </button>
+          <h2 className="beginner-stage-label">2. 실제 결과 보기</h2>
+          <div className={`coding-preview${mobile ? " mobile" : ""}`}>
+            {run ? (
+              <iframe
+                ref={previewFrame}
+                key={`${run.token}-preview`}
+                title="내 코드 실행 결과"
+                sandbox="allow-scripts"
+                referrerPolicy="no-referrer"
+                srcDoc={run.preview}
+              />
+            ) : (
+              <div className="coding-preview-empty">
+                <Monitor size={28} aria-hidden="true" />
+                <p>실행하면 내가 만든 화면이 나와요.</p>
+              </div>
             )}
-            {success && !nextTask && <span className="coding-done">사이트 완성</span>}
           </div>
-          {feedback && (
-            <p className="coding-feedback" role="status">
-              {feedback}
-            </p>
+          <div className="beginner-feedback" aria-live="polite">
+            {running ? (
+              <p>화면을 확인하고 있어요…</p>
+            ) : dirty ? (
+              <p>코드를 바꿨어요. 다시 실행해 보세요.</p>
+            ) : success ? (
+              <p className="coding-done">
+                <Check size={16} aria-hidden="true" /> 잘했어요!{" "}
+                {finalStep ? "이 연습을 마쳤어요." : "다음 한 가지를 배워볼까요?"}
+              </p>
+            ) : results ? (
+              <p>
+                {results.find((result) => !result.passed)?.label}을 확인해 보세요. 위 예시와
+                비교하고 다시 실행해도 좋아요.
+              </p>
+            ) : null}
+            {feedback && <p className="coding-feedback">{feedback}</p>}
+          </div>
+          {success && (nextTask || !finalStep) && (
+            <button className="primary beginner-next" disabled={saving} onClick={next}>
+              {saving ? "확인 중…" : "다음으로"} <ArrowRight size={16} aria-hidden="true" />
+            </button>
+          )}
+          {success && finalStep && !nextTask && (
+            <p className="coding-done">모든 코딩 연습을 마쳤어요.</p>
           )}
         </div>
       </div>
+      <details className="beginner-more">
+        <summary>더 보기 · 설명, 확인 기준, 파일</summary>
+        <p>{task.theory}</p>
+        <p>{task.hint}</p>
+        <details className="coding-requirements">
+          <summary>현재 단계 확인 기준</summary>
+          <ul>
+            {activeStep.checks.map((check) => (
+              <li key={check.label}>
+                {check.label}
+                {results?.find((result) => result.label === check.label)?.passed ? " ✓" : ""}
+              </li>
+            ))}
+          </ul>
+        </details>
+        <details className="coding-requirements">
+          <summary>이 연습의 전체 예시</summary>
+          <p>{task.explanation}</p>
+          <div className="beginner-example">
+            <pre>
+              <code>
+                <CodeText source={task.solution.html} language="html" />
+              </code>
+            </pre>
+            {task.solution.css && (
+              <pre>
+                <code>
+                  <CodeText source={task.solution.css} language="css" />
+                </code>
+              </pre>
+            )}
+          </div>
+        </details>
+        {task.group !== "웹사이트 만들기" && (
+          <div className="coding-editor-tabs" aria-label="편집할 파일 바꾸기">
+            <button aria-pressed={language === "html"} onClick={() => setLanguage("html")}>
+              HTML 편집
+            </button>
+            <button aria-pressed={language === "css"} onClick={() => setLanguage("css")}>
+              CSS 편집
+            </button>
+          </div>
+        )}
+        <div className="coding-result-actions">
+          <button className="secondary" aria-pressed={!mobile} onClick={() => setMobile(false)}>
+            <Monitor size={16} /> 큰 화면
+          </button>
+          <button className="secondary" aria-pressed={mobile} onClick={() => setMobile(true)}>
+            <Smartphone size={16} /> 작은 화면
+          </button>
+          <button className="secondary" onClick={download}>
+            <Download size={15} /> HTML 다운로드
+          </button>
+          <button
+            className="secondary"
+            disabled={running || saving}
+            onClick={() => setResetPrompt(true)}
+          >
+            이 연습 초기화
+          </button>
+        </div>
+        <p className="coding-storage-note">새로고침하면 코드와 진도가 초기화됩니다.</p>
+        {resetPrompt && (
+          <div className="coding-reset" role="alert">
+            <p>이 연습의 코드와 완료 기록을 초기화할까요?</p>
+            <button onClick={() => setResetPrompt(false)}>취소</button>
+            <button onClick={reset}>초기화</button>
+          </div>
+        )}
+      </details>
       {run && (
         <div aria-hidden="true" className="coding-validation-frames">
           <iframe

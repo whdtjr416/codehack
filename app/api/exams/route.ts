@@ -1,51 +1,17 @@
-import { getCurrentUser } from "../../auth";
-import { getDb } from "../../../db";
-import { examAttempts } from "../../../db/schema";
-import { and, desc, eq } from "drizzle-orm";
 import { mockExams, scoreExam, validateChoices } from "../../../lib/exams/scoring";
 import { quizKeys } from "../../../lib/server/exams/answers";
+
 export const dynamic = "force-dynamic";
 const response = (data: unknown, status = 200) =>
   Response.json(data, { status, headers: { "Cache-Control": "no-store" } });
-function result(row: typeof examAttempts.$inferSelect) {
-  const exam = mockExams.find((e) => e.id === row.examId)!;
-  return {
-    attemptId: row.attemptId,
-    examId: row.examId,
-    mode: row.mode,
-    startedAt: row.startedAt,
-    submittedAt: row.submittedAt,
-    ...scoreExam(exam.questionIds, JSON.parse(row.choices), quizKeys),
-  };
-}
+
 export async function GET(request: Request) {
-  const user = await getCurrentUser();
-  if (!user) return response({ error: "로그인이 필요합니다." }, 401);
-  const id = new URL(request.url).searchParams.get("attempt");
-  const rows = await getDb()
-    .select()
-    .from(examAttempts)
-    .where(
-      id
-        ? and(eq(examAttempts.userId, user.userId), eq(examAttempts.attemptId, id))
-        : eq(examAttempts.userId, user.userId),
-    )
-    .orderBy(desc(examAttempts.submittedAt))
-    .limit(id ? 1 : 20);
-  if (id)
-    return rows[0] ? response(result(rows[0])) : response({ error: "응시 기록이 없습니다." }, 404);
-  return response({
-    attempts: rows.map((row) => {
-      const { review, subjects, ...summary } = result(row);
-      void review;
-      void subjects;
-      return summary;
-    }),
-  });
+  if (new URL(request.url).searchParams.has("attempt"))
+    return response({ error: "응시 기록을 저장하지 않습니다." }, 404);
+  return response({ attempts: [] });
 }
+
 export async function POST(request: Request) {
-  const user = await getCurrentUser();
-  if (!user) return response({ error: "로그인이 필요합니다." }, 401);
   if (request.headers.get("origin") !== new URL(request.url).origin)
     return response({ error: "허용되지 않은 요청입니다." }, 403);
   if (Number(request.headers.get("content-length") || 0) > 20000)
@@ -83,22 +49,12 @@ export async function POST(request: Request) {
     Date.parse(data.startedAt) > Date.now() + 60000
   )
     return response({ error: "응시 정보와 답안을 확인하세요." }, 400);
-  const db = getDb();
-  await db
-    .insert(examAttempts)
-    .values({
-      userId: user.userId,
-      attemptId: data.attemptId,
-      examId: exam.id,
-      mode: data.mode,
-      choices: JSON.stringify(data.choices),
-      startedAt: new Date(data.startedAt).toISOString(),
-      submittedAt: new Date().toISOString(),
-    })
-    .onConflictDoNothing();
-  const [row] = await db
-    .select()
-    .from(examAttempts)
-    .where(and(eq(examAttempts.userId, user.userId), eq(examAttempts.attemptId, data.attemptId)));
-  return response(result(row));
+  return response({
+    attemptId: data.attemptId,
+    examId: exam.id,
+    mode: data.mode,
+    startedAt: new Date(data.startedAt).toISOString(),
+    submittedAt: new Date().toISOString(),
+    ...scoreExam(exam.questionIds, data.choices, quizKeys),
+  });
 }

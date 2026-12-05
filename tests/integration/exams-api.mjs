@@ -1,28 +1,22 @@
-// Local-only integration test. Each run removes only its own UUID fixture.
+// Local-only: exam grading returns a result without storing an attempt.
 import assert from "node:assert/strict";
 import { readDataConstant } from "../helpers/data-module.mjs";
-import { execFileSync } from "node:child_process";
 import { mockExams } from "../../lib/exams/scoring.ts";
-const base = "http://127.0.0.1:5173";
-assert.equal((await fetch(base + "/api/exams")).status, 401);
-const login = await fetch(base + "/signin-with-chatgpt?return_to=/", { redirect: "manual" });
-const cookie = login.headers
-  .getSetCookie()
-  .map((x) => x.split(";")[0])
-  .join("; ");
+const base = process.env.CODEHACK_TEST_URL || "http://127.0.0.1:5188";
+assert.ok(["127.0.0.1", "localhost", "[::1]"].includes(new URL(base).hostname));
 const post = (body, origin = base) =>
   fetch(base + "/api/exams", {
     method: "POST",
-    headers: { cookie, origin, "Content-Type": "application/json" },
+    headers: { origin, "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });
 const get = async (path = "/api/exams") => {
-  const r = await fetch(base + path, { headers: { cookie } });
+  const r = await fetch(base + path);
   assert.equal(r.status, 200);
+  assert.equal(r.headers.get("cache-control"), "no-store");
   return r.json();
 };
-const before = await get();
-const trainingBefore = await get("/api/training");
+assert.deepEqual(await get(), { attempts: [] });
 const keys = (path, name) => readDataConstant(new URL(path, import.meta.url), name);
 const allKeys = {
   ...(await keys("../../lib/server/exams/answers.ts", "quizKeys")),
@@ -38,77 +32,50 @@ const payload = {
   startedAt: new Date().toISOString(),
   choices,
 };
-try {
-  assert.equal((await post(payload, "https://untrusted.invalid")).status, 403);
-  for (const change of [
-    { examId: "missing" },
-    { choices: { fake: 0 } },
-    { choices: { "q-perm": 4 } },
-    { attemptId: "bad-id" },
-    { startedAt: "bad-date" },
-    { mode: "unknown" },
-  ])
-    assert.equal((await post({ ...payload, ...change })).status, 400);
-  const review = await post({
-    action: "review",
-    examId: "security-01",
-    questionId: "q-perm",
-    choice: 1,
-  });
-  const explanation = await review.json();
-  assert.equal(explanation.correct, false);
-  assert.equal(explanation.answer, 0);
-  assert.ok(explanation.explanation);
-  assert.deepEqual(
-    (await get("/api/training")).quiz,
-    trainingBefore.quiz,
-    "설명 보기는 개별 연습 기록을 덮어쓰지 않는다",
-  );
-  let r = await post(payload);
-  assert.equal(r.status, 200);
-  const result = await r.json();
-  assert.equal(result.score, 100);
-  assert.equal(result.passed, true);
-  assert.equal(result.answered, 100);
-  assert.equal(Object.keys(result.review).length, 100);
-  assert.ok(result.subjects.every((s) => s.correct === 20));
-  const duplicate = await (await post({ ...payload, choices: {} })).json();
-  assert.equal(duplicate.score, 100);
-  assert.equal(duplicate.submittedAt, result.submittedAt);
-  const saved = await get("/api/exams?attempt=" + attemptId);
-  assert.equal(saved.score, 100);
-  assert.equal(saved.review["q-perm"].choice, 0);
-  const list = await get();
-  assert.equal(list.attempts.filter((a) => a.attemptId === attemptId).length, 1);
-  assert.equal(list.attempts.find((a) => a.attemptId === attemptId).review, undefined);
-  const spoof = await fetch(base + "/api/exams?attempt=" + attemptId, {
-    headers: { "oai-authenticated-user-id": "local_seedy" },
-  });
-  assert.equal(spoof.status, 401);
-  console.log(
-    "PASS: mock exam auth/origin, input validation, review isolation, 100-answer grading, persistence and idempotency.",
-  );
-} finally {
-  execFileSync(
-    process.execPath,
-    [
-      "--import",
-      "./scripts/sites-env.mjs",
-      "./node_modules/wrangler/bin/wrangler.js",
-      "d1",
-      "execute",
-      "DB",
-      "--local",
-      "--config",
-      "dist/server/wrangler.json",
-      "--persist-to",
-      ".wrangler/state",
-      "--command",
-      `DELETE FROM exam_attempts WHERE user_id='local_seedy' AND attempt_id='${attemptId}';`,
-    ],
-    { stdio: "pipe" },
-  );
-  assert.deepEqual(await get(), before);
-  assert.deepEqual(await get("/api/training"), trainingBefore);
-  console.log("Only this run’s fixture removed; original records retained.");
-}
+assert.equal((await post(payload, "https://untrusted.invalid")).status, 403);
+for (const change of [
+  { examId: "missing" },
+  { choices: { fake: 0 } },
+  { choices: { "q-perm": 4 } },
+  { attemptId: "bad-id" },
+  { startedAt: "bad-date" },
+  { mode: "unknown" },
+])
+  assert.equal((await post({ ...payload, ...change })).status, 400);
+for (const body of [null, []]) assert.equal((await post(body)).status, 400);
+assert.equal((await post({ value: "x".repeat(12001) })).status, 413);
+const review = await post({
+  action: "review",
+  examId: "security-01",
+  questionId: "q-perm",
+  choice: 1,
+});
+assert.equal(review.status, 200);
+const explanation = await review.json();
+assert.equal(explanation.correct, false);
+assert.equal(explanation.answer, 0);
+assert.ok(explanation.explanation);
+const r = await post(payload);
+assert.equal(r.status, 200);
+const result = await r.json();
+assert.equal(result.attemptId, attemptId);
+assert.equal(result.score, 100);
+assert.equal(result.passed, true);
+assert.equal(result.answered, 100);
+assert.equal(Object.keys(result.review).length, 100);
+assert.ok(result.subjects.every((s) => s.correct === 20));
+const repeated = await (await post({ ...payload, choices: {} })).json();
+assert.equal(repeated.score, 0, "같은 응시 ID여도 저장된 결과 대신 이번 답안을 채점한다");
+assert.equal(repeated.answered, 0);
+assert.equal((await fetch(base + "/api/exams?attempt=" + attemptId)).status, 404);
+assert.deepEqual(await get(), { attempts: [] }, "응시 기록이 남지 않는다");
+assert.deepEqual(await get("/api/training"), {
+  solved: [],
+  notes: {},
+  weeks: [],
+  completed: [],
+  quiz: {},
+});
+console.log(
+  "PASS: anonymous exam review/grading, origin/input checks, 100-answer scoring, no saved attempts.",
+);
