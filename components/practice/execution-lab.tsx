@@ -2,7 +2,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { Exercise } from "../../lib/content/practice/exercises";
 import type { ExecutionResult } from "../../lib/runtime/types";
-import ExecutionWorker from "../../lib/runtime/execution.worker.ts?worker";
 import { linuxFiles } from "../../lib/content/practice/linux-bank";
 import { sqlSchema } from "../../lib/runtime/sql";
 import { CodeEditor, CodeText } from "../editor/code-editor";
@@ -40,7 +39,9 @@ export function useExecutionLab(exercise: Exercise | undefined, onPass: () => Pr
     lock.current = false;
     let instance: Worker;
     try {
-      instance = new ExecutionWorker();
+      instance = new Worker(new URL("../../lib/runtime/execution.worker.ts", import.meta.url), {
+        type: "module",
+      });
     } catch {
       setPhase("stopped");
       setError("실행기를 시작하지 못했습니다. 환경 초기화로 다시 시도하세요.");

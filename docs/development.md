@@ -39,6 +39,30 @@ npm run start
 
 빌드 결과를 로컬 Wrangler에서 실행하는 명령입니다. 웹사이트를 게시하지 않습니다. 학습 기록용 인증·DB 설정은 필요하지 않습니다.
 
+## Vercel용 빌드
+
+로컬 개발은 기존 Vinext 도구를 사용하고, Vercel에서는 Next.js로 별도 빌드합니다. `npm run build`는 Vinext의 `dist/`를 만들기 때문에 Vercel의 Next.js 설정에서 기대하는 `.next/routes-manifest.json`이 생성되지 않습니다. `NEXT_NO_ROUTES_MANIFEST` 오류가 나면 출력 폴더만 바꾸지 말고 Vercel용 빌드 명령을 사용합니다.
+
+```sh
+npm run build:vercel
+npm run start:vercel
+```
+
+`build:vercel`은 실습 ZIP을 갱신한 뒤 `next build --webpack`을 실행합니다. `start:vercel`은 생성된 Next.js 빌드를 `127.0.0.1`에서 실행하므로 로컬에서 확인할 수 있습니다. 두 명령 모두 웹사이트를 배포하지 않습니다.
+
+저장소의 `vercel.json`은 프레임워크와 빌드 명령을 지정합니다. 기존 Vercel 프로젝트를 사용한다면 프로젝트 설정도 확인합니다.
+
+| 설정             | 값                                          |
+| ---------------- | ------------------------------------------- |
+| Root Directory   | `.` — `package.json`이 있는 Git 저장소 루트 |
+| Framework Preset | Next.js                                     |
+| Build Command    | `npm run build:vercel`                      |
+| Output Directory | Override 끄기 — Next.js 기본값 `.next` 사용 |
+
+GitHub 저장소에는 로컬 `hack_p/web` 폴더의 내용이 루트로 올라가므로 Root Directory를 `web`으로 지정하지 않습니다. 변경 코드를 저장소에 반영한 뒤 재배포는 사용자가 Vercel에서 직접 진행합니다.
+
+브라우저 실습과 채점 API는 Vercel용 빌드에 포함됩니다. 패키지 8~11단계의 실제 서버 자동 제어는 Vite 개발 서버에서만 동작하므로 배포 화면에서는 사용할 수 없습니다. 해당 실습은 ZIP을 내려받아 자신의 컴퓨터에서 직접 실행하거나, 로컬 코드핵을 `npm run dev`로 열어 진행합니다.
+
 ## 검증
 
 ```sh

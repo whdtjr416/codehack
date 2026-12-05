@@ -103,13 +103,13 @@
 
 ## 기술 구성
 
-| 영역 | 사용 기술과 역할                                                          |
-| ---- | ------------------------------------------------------------------------- |
-| 화면 | React · TypeScript · Vinext, 검은색 작업 화면과 구문 강조 편집기          |
-| 실행 | Web Worker · just-bash · sql.js(SQLite WASM)                              |
-| 서버 | Cloudflare Workers, 저장 없는 정답 검증 API                               |
-| 상태 | React 메모리 상태 · 새로고침 시 초기화                                    |
-| 검증 | Node 테스트 러너, 로컬 API 통합 검사, TypeScript, Prettier, 프로덕션 빌드 |
+| 영역 | 사용 기술과 역할                                                                         |
+| ---- | ---------------------------------------------------------------------------------------- |
+| 화면 | React · TypeScript · Vinext(로컬) · Next.js(Vercel), 검은색 작업 화면과 구문 강조 편집기 |
+| 실행 | Web Worker · just-bash · sql.js(SQLite WASM)                                             |
+| 서버 | Cloudflare Workers / Next.js API, 저장 없는 정답 검증                                    |
+| 상태 | React 메모리 상태 · 새로고침 시 초기화                                                   |
+| 검증 | Node 테스트 러너, 로컬 API 통합 검사, TypeScript, Prettier, 프로덕션 빌드                |
 
 브라우저 실습의 파일·DB와 작성 내용은 메모리에서 동작합니다. 현재 앱은 이전 학습 기록용 D1과 브라우저 저장 자료를 읽거나 쓰지 않습니다. 기존 DB·스키마·마이그레이션과 데이터는 보존합니다. 패키지의 교육용 로그인, 실제 로컬 서버 코드 저장, SQLite 파일 DB와 검사 보고서 파일은 실습 기능으로 유지합니다.
 
@@ -136,6 +136,14 @@ npm run dev
 npm run check             # 포맷 · 타입 · 단위 테스트 · 빌드
 npm run test:integration  # 로컬 dev 서버가 실행 중일 때 API 검증
 ```
+
+### Vercel에서 사용하기
+
+Vercel은 Next.js 빌드가 필요합니다. 기존 `npm run build`는 Vinext의 `dist/`를 만들므로, Vercel에서는 저장소의 `vercel.json`에 지정된 **`npm run build:vercel`**을 사용합니다. 로컬 확인은 빌드 후 `npm run start:vercel`로 할 수 있습니다.
+
+Vercel 프로젝트는 **Root Directory `.`**, **Framework Preset Next.js**, **Build Command `npm run build:vercel`**, **Output Directory Override 끄기**로 설정합니다. Git 저장소 루트에 앱 파일이 있으므로 Root Directory에 `web`을 추가하지 않습니다. 재배포는 사용자가 직접 진행합니다. [빌드 설정과 오류 해결](docs/development.md#vercel용-빌드)
+
+패키지 8~11단계의 실제 서버 자동 제어는 로컬 `npm run dev`에서만 제공합니다. 배포 화면에서는 실습 ZIP을 내려받아 자신의 컴퓨터에서 실행할 수 있습니다.
 
 ## 저장소 구조
 

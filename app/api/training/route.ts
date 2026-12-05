@@ -3,6 +3,7 @@ import { quizzes } from "../../../lib/content/catalog";
 import { answers } from "../../../lib/server/ctf/answers";
 import { ctfSolution } from "../../../lib/server/ctf/solutions";
 import { quizKeys } from "../../../lib/server/exams/answers";
+import { hasSameOrigin } from "../../../lib/server/request-origin";
 
 export const dynamic = "force-dynamic";
 const response = (data: unknown, status = 200) =>
@@ -13,8 +14,7 @@ export async function GET() {
 }
 
 export async function POST(request: Request) {
-  if (request.headers.get("origin") !== new URL(request.url).origin)
-    return response({ error: "허용되지 않은 요청입니다." }, 403);
+  if (!hasSameOrigin(request)) return response({ error: "허용되지 않은 요청입니다." }, 403);
   if (Number(request.headers.get("content-length") || 0) > 40000)
     return response({ error: "요청이 너무 큽니다." }, 413);
   let data;
