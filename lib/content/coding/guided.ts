@@ -18,6 +18,7 @@ const step = (
 
 // The original 30 tasks and their completion IDs remain unchanged. A task is
 // completed only after its final step passes every original DOM/style check.
+// HTML examples include the earlier steps so the visible example passes its cumulative checks.
 const guides: Record<string, Guide[]> = {
   "coding-css-color": [
     step(
@@ -37,7 +38,7 @@ const guides: Record<string, Guide[]> = {
     step(
       "설명 한 줄 더하기",
       "p는 문단입니다. 제목 아래에 한 줄을 추가해 보세요.",
-      "<p>처음 만든 웹페이지입니다.</p>",
+      "<h1>안녕하세요</h1>\n<p>처음 만든 웹페이지입니다.</p>",
       1,
     ),
   ],
@@ -52,7 +53,7 @@ const guides: Record<string, Guide[]> = {
     step(
       "제목 아래 설명 넣기",
       "각 h2 아래에 p 문단을 하나씩 넣어 보세요.",
-      "<p>웹 개발을 배우고 싶어요.</p>",
+      "<h1>내 소개</h1>\n<h2>관심 분야</h2>\n<p>웹 개발을 배우고 싶어요.</p>\n<h2>학습 목표</h2>\n<p>나만의 사이트를 만들고 싶어요.</p>",
       2,
     ),
   ],
@@ -63,7 +64,12 @@ const guides: Record<string, Guide[]> = {
       "<p><strong>직접 작성</strong>하며 배워요.</p>",
       0,
     ),
-    step("단어에 강세 주기", "같은 문단에 em으로 감싼 단어를 넣어 보세요.", "<em>꾸준히</em>", 1),
+    step(
+      "단어에 강세 주기",
+      "strong은 유지하고 같은 문단에 em으로 감싼 단어를 넣어 보세요.",
+      "<p><strong>직접 작성</strong>하며 <em>꾸준히</em> 배워요.</p>",
+      1,
+    ),
   ],
   "coding-html-links": [
     step(
@@ -74,8 +80,8 @@ const guides: Record<string, Guide[]> = {
     ),
     step(
       "이메일 링크 더하기",
-      "주소 앞에 mailto:를 붙이면 이메일 링크가 됩니다.",
-      '<a href="mailto:hello@example.com">연락하기</a>',
+      "기존 사이트 링크 아래에 이메일 링크를 더하세요. 주소 앞에 mailto:를 붙입니다.",
+      '<a href="https://example.com">사이트 보기</a>\n<a href="mailto:hello@example.com">연락하기</a>',
       1,
     ),
   ],
@@ -95,7 +101,7 @@ const guides: Record<string, Guide[]> = {
     step(
       "그림 아래 문단 넣기",
       "그림 아래에 p로 설명 한 줄을 넣어 보세요.",
-      "<p>나를 소개하는 그림입니다.</p>",
+      '<img src="avatar.svg" width="96" alt="내 프로필 그림">\n<p>나를 소개하는 그림입니다.</p>',
       2,
     ),
   ],
@@ -109,13 +115,13 @@ const guides: Record<string, Guide[]> = {
     step(
       "표의 머리글 넣기",
       "table 안에 한 행을 추가하세요. th는 각 열의 이름입니다.",
-      "<tr><th>분야</th><th>완료</th></tr>",
+      "<table>\n  <caption>학습 기록</caption>\n  <tr><th>분야</th><th>완료</th></tr>\n</table>",
       1,
     ),
     step(
       "표에 내용 넣기",
       "머리글 아래에 한 행을 더하세요. td에는 내용을 적습니다.",
-      "<tr><td>HTML</td><td>완료</td></tr>",
+      "<table>\n  <caption>학습 기록</caption>\n  <tr><th>분야</th><th>완료</th></tr>\n  <tr><td>HTML</td><td>완료</td></tr>\n</table>",
       2,
     ),
   ],
@@ -129,7 +135,7 @@ const guides: Record<string, Guide[]> = {
     step(
       "확인 버튼 넣기",
       "form 안에 button을 추가해 보세요.",
-      '<button type="submit">확인</button>',
+      '<form>\n  <label for="name">이름</label>\n  <input id="name" name="name">\n  <button type="submit">확인</button>\n</form>',
       1,
     ),
   ],
@@ -137,19 +143,19 @@ const guides: Record<string, Guide[]> = {
     step(
       "이메일 입력칸 만들기",
       "type은 입력할 종류, required는 필수 입력이라는 뜻입니다.",
-      '<form>\n  <input id="email" type="email" required>\n</form>',
+      '<form>\n  <input id="email" name="email" type="email" required>\n</form>',
       0,
     ),
     step(
       "입력칸 이름표 넣기",
       "form 안에서 input 위에 이름표를 넣어 보세요.",
-      '<label for="email">이메일</label>',
+      '<form>\n  <label for="email">이메일</label>\n  <input id="email" name="email" type="email" required>\n</form>',
       1,
     ),
     step(
       "등록 버튼 넣기",
       "form 안에 등록 버튼을 추가해 보세요.",
-      '<button type="submit">등록</button>',
+      '<form>\n  <label for="email">이메일</label>\n  <input id="email" name="email" type="email" required>\n  <button type="submit">등록</button>\n</form>',
       2,
     ),
   ],
@@ -163,13 +169,13 @@ const guides: Record<string, Guide[]> = {
     step(
       "본문 영역 더하기",
       "main 안에는 페이지의 핵심 내용을 넣습니다.",
-      '<main id="about"><h1>내 웹사이트</h1></main>',
+      '<header><nav><a href="#about">소개</a></nav></header>\n<main id="about"><h1>내 웹사이트</h1></main>',
       1,
     ),
     step(
       "끝부분 더하기",
       "footer는 페이지의 끝부분입니다. 본문 아래에 추가하세요.",
-      "<footer>직접 만들었습니다.</footer>",
+      '<header><nav><a href="#about">소개</a></nav></header>\n<main id="about"><h1>내 웹사이트</h1></main>\n<footer>직접 만들었습니다.</footer>',
       2,
     ),
   ],
@@ -183,19 +189,19 @@ const guides: Record<string, Guide[]> = {
     step(
       "소개 문단 더하기",
       "main 안에 나를 소개하는 문단을 넣어 보세요.",
-      "<p>웹 개발을 배우고 있습니다.</p>",
+      "<main>\n  <h1>김개발</h1>\n  <p>웹 개발을 배우고 있습니다.</p>\n</main>",
       1,
     ),
     step(
       "프로필 그림 더하기",
       "main 안에 그림과 대체 설명을 넣어 보세요.",
-      '<img src="avatar.svg" alt="프로필 그림" width="72">',
+      '<main>\n  <h1>김개발</h1>\n  <p>웹 개발을 배우고 있습니다.</p>\n  <img src="avatar.svg" alt="프로필 그림" width="72">\n</main>',
       2,
     ),
     step(
       "연락처 더하기",
-      "main 안에 이메일 링크를 넣어 소개를 마무리하세요.",
-      '<a href="mailto:hello@example.com">연락하기</a>',
+      "이름·소개·그림을 유지하고 main 안에 이메일 링크를 더해 마무리하세요.",
+      '<main>\n  <h1>김개발</h1>\n  <p>웹 개발을 배우고 있습니다.</p>\n  <img src="avatar.svg" alt="프로필 그림" width="72">\n  <a href="mailto:hello@example.com">연락하기</a>\n</main>',
       3,
     ),
   ],

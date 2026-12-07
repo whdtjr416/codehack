@@ -83,6 +83,7 @@ export function CodingCourse({
           return resetTask(task.id);
         }}
         onOpen={open}
+        allCompleted={codingTasks.every((item) => finished.has(item.id))}
       />
       <details ref={lessonList} className="beginner-more">
         <summary>다른 연습 고르기 · 전체 {codingTasks.length}개</summary>
@@ -155,6 +156,7 @@ function CodingWorkspace({
   onPass,
   onReset,
   onOpen,
+  allCompleted,
 }: {
   task: CodingTask;
   initial: CodingSource;
@@ -164,6 +166,7 @@ function CodingWorkspace({
   onPass: () => Promise<string>;
   onReset: () => Promise<string>;
   onOpen: (task: CodingTask) => void;
+  allCompleted: boolean;
 }) {
   const [source, setSource] = useState(initial);
   const [language, setLanguage] = useState<"html" | "css">(
@@ -194,7 +197,10 @@ function CodingWorkspace({
   const guide = codingGuide(task);
   const activeStep = guide[stepIndex] ?? guide[0];
   const finalStep = stepIndex === guide.length - 1;
-  const exampleLanguage = task.group === "CSS 기초" ? "css" : "html";
+  const exampleLanguage =
+    task.group === "웹사이트 만들기" ? language : task.group === "CSS 기초" ? "css" : "html";
+  const example =
+    task.group === "웹사이트 만들기" ? task.solution[exampleLanguage] : activeStep.example;
   const sequence = codingTasks.filter((item) => item.group === task.group);
   const index = sequence.findIndex((item) => item.id === task.id);
   const nextTask =
@@ -206,7 +212,8 @@ function CodingWorkspace({
     clearTimeout(timer.current);
     const token = crypto.randomUUID();
     const code = { ...currentSource.current };
-    if (!code[exampleLanguage].replace(/<!--[^]*?-->|\/\*[^]*?\*\//g, "").trim()) {
+    const inputLanguage = task.group === "CSS 기초" ? "css" : "html";
+    if (!code[inputLanguage].replace(/<!--[^]*?-->|\/\*[^]*?\*\//g, "").trim()) {
       runRef.current = null;
       setResults(null);
       setRunning(false);
@@ -386,10 +393,16 @@ function CodingWorkspace({
         </h1>
         <p>{activeStep.explanation}</p>
         <div className="beginner-example">
-          <span>보고 직접 입력해 보세요</span>
+          <span>
+            {task.group === "CSS 기초" && stepIndex > 0
+              ? "기존 CSS 아래에 추가하세요"
+              : task.group === "웹사이트 만들기"
+                ? `${exampleLanguage.toUpperCase()} 예시`
+                : "현재 단계까지의 코드"}
+          </span>
           <pre>
             <code>
-              <CodeText source={activeStep.example} language={exampleLanguage} />
+              <CodeText source={example} language={exampleLanguage} />
             </code>
           </pre>
         </div>
@@ -458,10 +471,16 @@ function CodingWorkspace({
                 {finalStep ? "이 연습을 마쳤어요." : "다음 한 가지를 배워볼까요?"}
               </p>
             ) : results ? (
-              <p>
-                {results.find((result) => !result.passed)?.label}을 확인해 보세요. 위 예시와
-                비교하고 다시 실행해도 좋아요.
-              </p>
+              <div>
+                <p>다음으로 가려면 아래 조건을 확인하세요.</p>
+                <ul>
+                  {results
+                    .filter((result) => !result.passed)
+                    .map((result) => (
+                      <li key={result.label}>{result.label}</li>
+                    ))}
+                </ul>
+              </div>
             ) : null}
             {feedback && <p className="coding-feedback">{feedback}</p>}
           </div>
@@ -470,7 +489,7 @@ function CodingWorkspace({
               {saving ? "확인 중…" : "다음으로"} <ArrowRight size={16} aria-hidden="true" />
             </button>
           )}
-          {success && finalStep && !nextTask && (
+          {success && finalStep && !nextTask && allCompleted && (
             <p className="coding-done">모든 코딩 연습을 마쳤어요.</p>
           )}
         </div>

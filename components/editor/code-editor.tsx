@@ -2,6 +2,7 @@
 
 import { useRef } from "react";
 import { tokenizeCode, type CodeLanguage } from "../../lib/editor/tokenize";
+import { isCodingRunShortcut } from "../../lib/coding/keyboard";
 
 // Keep source text intact. React escapes each token; no HTML is injected.
 export function CodeText({
@@ -96,9 +97,9 @@ export function CodeEditor({
               gutter.current.style.transform = `translateY(${-e.currentTarget.scrollTop}px)`;
           }}
           onKeyDown={(e) => {
-            if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && !e.nativeEvent.isComposing) {
+            if (isCodingRunShortcut(e.nativeEvent)) {
               e.preventDefault();
-              onExecute();
+              if (!e.repeat && !disabled) onExecute();
             }
           }}
           placeholder={
